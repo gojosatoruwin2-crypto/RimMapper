@@ -1,0 +1,8 @@
+APP_NAME=RimMapper
+APP_ID=com.rimmapper.app
+PLATFORM=Android
+LANGUAGE=Kotlin
+UI=Jetpack Compose
+SHIZUKU_ONLY=true
+ADS=false
+VERSION=0.1.0
