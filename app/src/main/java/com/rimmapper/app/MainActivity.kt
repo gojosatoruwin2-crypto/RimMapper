@@ -1,11 +1,12 @@
-
 package com.rimmapper.app
 
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -131,6 +132,9 @@ fun RimMapperApp() {
     var shizukuStatus by remember {
         mutableStateOf("Нажмите «Проверить»")
     }
+    var overlayStatus by remember {
+        mutableStateOf("")
+    }
 
     val context = LocalContext.current
 
@@ -170,7 +174,31 @@ fun RimMapperApp() {
         mutableStateOf<GameProfile?>(null)
     }
 
-    // Диагностика Shizuku
+    fun startMapper() {
+        try {
+            if (!Settings.canDrawOverlays(context)) {
+                overlayStatus = "Разрешите отображение поверх других приложений"
+
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(intent)
+                return
+            }
+
+            context.startService(
+                Intent(context, OverlayService::class.java).apply {
+                    action = OverlayService.ACTION_SHOW
+                }
+            )
+
+            overlayStatus = "Плавающая панель запущена ✓"
+        } catch (e: Exception) {
+            overlayStatus = "Ошибка запуска: ${e.javaClass.simpleName}"
+        }
+    }
+
     DisposableEffect(Unit) {
         val permissionListener =
             Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -317,7 +345,44 @@ fun RimMapperApp() {
                             }
                         }
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(24.dp))
+
+                        Text(
+                            "Mapper",
+                            color = White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Button(
+                            onClick = { startMapper() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Purple
+                            )
+                        ) {
+                            Text(
+                                "Start",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (overlayStatus.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                overlayStatus,
+                                color = Purple,
+                                fontSize = 13.sp
+                            )
+                        }
+
+                        Spacer(Modifier.height(24.dp))
 
                         Text(
                             "Быстрые действия",
