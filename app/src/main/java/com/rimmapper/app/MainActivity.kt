@@ -1,6 +1,6 @@
+
 package com.rimmapper.app
 
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,10 +116,12 @@ fun RimMapperApp() {
 
                                 Spacer(Modifier.height(16.dp))
 
+                                val context = LocalContext.current
+
                                 Button(
                                     onClick = {
                                         Toast.makeText(
-                                            LocalContext.current,
+                                            context,
                                             "Проверка Shizuku",
                                             Toast.LENGTH_SHORT
                                         ).show()
