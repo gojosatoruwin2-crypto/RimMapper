@@ -19,6 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
 import rikka.shizuku.Shizuku
 
 private val Background = Color(0xFF101014)
@@ -31,6 +33,12 @@ data class AppEntry(
     val name: String,
     val packageName: String,
     val isGame: Boolean
+)
+
+data class GameProfile(
+    val name: String,
+    val gameName: String,
+    val packageName: String
 )
 
 class MainActivity : ComponentActivity() {
@@ -59,16 +67,76 @@ fun getInstalledApps(context: Context): List<AppEntry> {
         .sortedBy { it.name.lowercase() }
 }
 
+fun loadProfiles(context: Context): List<GameProfile> {
+    return try {
+        val saved = context.getSharedPreferences(
+            "rimmapper_profiles",
+            Context.MODE_PRIVATE
+        ).getString("profiles", "[]") ?: "[]"
+
+        val array = JSONArray(saved)
+        List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            GameProfile(
+                name = item.getString("name"),
+                gameName = item.getString("gameName"),
+                packageName = item.getString("packageName")
+            )
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
+fun saveProfiles(context: Context, profiles: List<GameProfile>) {
+    val array = JSONArray()
+
+    profiles.forEach { profile ->
+        array.put(
+            JSONObject().apply {
+                put("name", profile.name)
+                put("gameName", profile.gameName)
+                put("packageName", profile.packageName)
+            }
+        )
+    }
+
+    context.getSharedPreferences(
+        "rimmapper_profiles",
+        Context.MODE_PRIVATE
+    ).edit()
+        .putString("profiles", array.toString())
+        .apply()
+}
+
 @Composable
 fun RimMapperApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var shizukuStatus by remember {
         mutableStateOf("Нажмите «Проверить»")
     }
-    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
-    var selectedApp by remember { mutableStateOf<AppEntry?>(null) }
 
     val context = LocalContext.current
+
+    var apps by remember {
+        mutableStateOf<List<AppEntry>>(emptyList())
+    }
+
+    var selectedApp by remember {
+        mutableStateOf<AppEntry?>(null)
+    }
+
+    var profiles by remember {
+        mutableStateOf(loadProfiles(context))
+    }
+
+    var showProfileDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var profileName by remember {
+        mutableStateOf("")
+    }
 
     DisposableEffect(Unit) {
         val listener =
@@ -82,6 +150,7 @@ fun RimMapperApp() {
             }
 
         Shizuku.addRequestPermissionResultListener(listener)
+
         onDispose {
             Shizuku.removeRequestPermissionResultListener(listener)
         }
@@ -113,7 +182,10 @@ fun RimMapperApp() {
             bottomBar = {
                 NavigationBar(containerColor = SurfaceDark) {
                     listOf(
-                        "Главная", "Игры", "Раскладки", "Настройки"
+                        "Главная",
+                        "Игры",
+                        "Раскладки",
+                        "Настройки"
                     ).forEachIndexed { index, title ->
                         NavigationBarItem(
                             selected = selectedTab == index,
@@ -160,6 +232,7 @@ fun RimMapperApp() {
                 when (selectedTab) {
                     0 -> {
                         Text("Shizuku", color = White, fontSize = 20.sp)
+
                         Spacer(Modifier.height(12.dp))
 
                         Card(
@@ -176,13 +249,16 @@ fun RimMapperApp() {
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold
                                 )
+
                                 Text(
                                     "Проверка состояния службы",
                                     color = Muted
                                 )
+
                                 Spacer(Modifier.height(12.dp))
                                 Text(shizukuStatus, color = Purple)
                                 Spacer(Modifier.height(16.dp))
+
                                 Button(
                                     onClick = { checkShizuku() },
                                     colors = ButtonDefaults.buttonColors(
@@ -195,12 +271,14 @@ fun RimMapperApp() {
                         }
 
                         Spacer(Modifier.height(20.dp))
+
                         Text(
                             "Быстрые действия",
                             color = White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
+
                         Spacer(Modifier.height(12.dp))
 
                         listOf(
@@ -251,6 +329,7 @@ fun RimMapperApp() {
 
                         selectedApp?.let { app ->
                             Spacer(Modifier.height(16.dp))
+
                             Card(
                                 colors = CardDefaults.cardColors(
                                     containerColor = Purple.copy(alpha = 0.15f)
@@ -259,11 +338,7 @@ fun RimMapperApp() {
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text(
-                                        "Выбрано",
-                                        color = Purple,
-                                        fontSize = 12.sp
-                                    )
+                                    Text("Выбрано", color = Purple, fontSize = 12.sp)
                                     Text(
                                         app.name,
                                         color = White,
@@ -274,6 +349,20 @@ fun RimMapperApp() {
                                         color = Muted,
                                         fontSize = 11.sp
                                     )
+
+                                    Spacer(Modifier.height(12.dp))
+
+                                    Button(
+                                        onClick = {
+                                            profileName = ""
+                                            showProfileDialog = true
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Purple
+                                        )
+                                    ) {
+                                        Text("＋ Создать профиль")
+                                    }
                                 }
                             }
                         }
@@ -285,8 +374,8 @@ fun RimMapperApp() {
                         }
 
                         apps.forEach { app ->
-                            val isSelected = selectedApp?.packageName ==
-                                app.packageName
+                            val isSelected =
+                                selectedApp?.packageName == app.packageName
 
                             Card(
                                 onClick = { selectedApp = app },
@@ -310,16 +399,19 @@ fun RimMapperApp() {
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 16.sp
                                     )
+
                                     Text(
                                         if (app.isGame) "Игра" else "Приложение",
                                         color = Purple,
                                         fontSize = 12.sp
                                     )
+
                                     Text(
                                         app.packageName,
                                         color = Muted,
                                         fontSize = 11.sp
                                     )
+
                                     if (isSelected) {
                                         Spacer(Modifier.height(5.dp))
                                         Text("✓ Выбрано", color = Purple)
@@ -330,14 +422,136 @@ fun RimMapperApp() {
                     }
 
                     2 -> {
-                        Text("Раскладки", color = White, fontSize = 24.sp)
+                        Text(
+                            "Раскладки",
+                            color = White,
+                            fontSize = 24.sp
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Профили: ${profiles.size}",
+                            color = Muted
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+
+                        if (profiles.isEmpty()) {
+                            Text(
+                                "Пока нет созданных профилей",
+                                color = Muted
+                            )
+                        }
+
+                        profiles.forEach { profile ->
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = SurfaceDark
+                                ),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text(
+                                        profile.name,
+                                        color = White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 17.sp
+                                    )
+
+                                    Text(
+                                        profile.gameName,
+                                        color = Purple
+                                    )
+
+                                    Text(
+                                        profile.packageName,
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     3 -> {
-                        Text("Настройки", color = White, fontSize = 24.sp)
+                        Text(
+                            "Настройки",
+                            color = White,
+                            fontSize = 24.sp
+                        )
                     }
                 }
             }
+        }
+
+        if (showProfileDialog && selectedApp != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    showProfileDialog = false
+                },
+                containerColor = SurfaceDark,
+                title = {
+                    Text("Новый профиль", color = White)
+                },
+                text = {
+                    Column {
+                        Text(
+                            "Игра: ${selectedApp!!.name}",
+                            color = Muted
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = profileName,
+                            onValueChange = { profileName = it },
+                            label = { Text("Название профиля") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Purple,
+                                focusedLabelColor = Purple,
+                                cursorColor = Purple,
+                                focusedTextColor = White,
+                                unfocusedTextColor = White
+                            )
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val app = selectedApp
+                            val name = profileName.trim()
+
+                            if (app != null && name.isNotEmpty()) {
+                                val profile = GameProfile(
+                                    name = name,
+                                    gameName = app.name,
+                                    packageName = app.packageName
+                                )
+
+                                profiles = profiles + profile
+                                saveProfiles(context, profiles)
+                                showProfileDialog = false
+                            }
+                        }
+                    ) {
+                        Text("Создать", color = Purple)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showProfileDialog = false
+                        }
+                    ) {
+                        Text("Отмена", color = Muted)
+                    }
+                }
+            )
         }
     }
 }
