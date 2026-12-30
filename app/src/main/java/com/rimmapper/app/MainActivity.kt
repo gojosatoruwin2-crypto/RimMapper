@@ -1,8 +1,8 @@
 
 package com.rimmapper.app
 
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -12,10 +12,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,15 +27,64 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val SHIZUKU_REQUEST_CODE = 1000
+
 @Composable
 fun RimMapperApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var shizukuStatus by remember {
+        mutableStateOf("Нажмите «Проверить»")
+    }
 
     val background = Color(0xFF101014)
     val surface = Color(0xFF1B1B23)
     val accent = Color(0xFF8B5CF6)
     val text = Color.White
     val muted = Color(0xFF92929F)
+
+    DisposableEffect(Unit) {
+        val listener = Shizuku.OnRequestPermissionResultListener {
+                requestCode, grantResult ->
+
+            if (requestCode == SHIZUKU_REQUEST_CODE) {
+                shizukuStatus =
+                    if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                        "Разрешение Shizuku получено"
+                    } else {
+                        "Разрешение отклонено"
+                    }
+            }
+        }
+
+        Shizuku.addRequestPermissionResultListener(listener)
+
+        onDispose {
+            Shizuku.removeRequestPermissionResultListener(listener)
+        }
+    }
+
+    fun checkShizuku() {
+        try {
+            if (!Shizuku.pingBinder()) {
+                shizukuStatus = "Shizuku не запущен"
+                return
+            }
+
+            if (Shizuku.checkSelfPermission() ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                shizukuStatus = "Shizuku подключён ✓"
+            } else {
+                shizukuStatus = "Ожидание разрешения..."
+
+                Shizuku.requestPermission(
+                    SHIZUKU_REQUEST_CODE
+                )
+            }
+        } catch (e: Exception) {
+            shizukuStatus = "Ошибка: ${e.message ?: "неизвестная"}"
+        }
+    }
 
     MaterialTheme {
         Scaffold(
@@ -90,7 +139,11 @@ fun RimMapperApp() {
 
                 when (selectedTab) {
                     0 -> {
-                        Text("Shizuku", color = text, fontSize = 20.sp)
+                        Text(
+                            "Shizuku",
+                            color = text,
+                            fontSize = 20.sp
+                        )
 
                         Spacer(Modifier.height(12.dp))
 
@@ -114,17 +167,19 @@ fun RimMapperApp() {
                                     color = muted
                                 )
 
-                                Spacer(Modifier.height(16.dp))
+                                Spacer(Modifier.height(12.dp))
 
-                                val context = LocalContext.current
+                                Text(
+                                    shizukuStatus,
+                                    color = accent,
+                                    fontSize = 14.sp
+                                )
+
+                                Spacer(Modifier.height(16.dp))
 
                                 Button(
                                     onClick = {
-                                        Toast.makeText(
-                                            context,
-                                            "Проверка Shizuku",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        checkShizuku()
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = accent
@@ -169,9 +224,23 @@ fun RimMapperApp() {
                         }
                     }
 
-                    1 -> Text("Игры", color = text, fontSize = 24.sp)
-                    2 -> Text("Раскладки", color = text, fontSize = 24.sp)
-                    3 -> Text("Настройки", color = text, fontSize = 24.sp)
+                    1 -> Text(
+                        "Игры",
+                        color = text,
+                        fontSize = 24.sp
+                    )
+
+                    2 -> Text(
+                        "Раскладки",
+                        color = text,
+                        fontSize = 24.sp
+                    )
+
+                    3 -> Text(
+                        "Настройки",
+                        color = text,
+                        fontSize = 24.sp
+                    )
                 }
             }
         }
