@@ -1,8 +1,11 @@
 
 package com.rimmapper.app
 
-import android.content.pm.PackageManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -12,22 +15,55 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import rikka.shizuku.Shizuku
 
+private val Background = Color(0xFF101014)
+private val SurfaceDark = Color(0xFF1B1B23)
+private val Purple = Color(0xFF8B5CF6)
+private val White = Color.White
+private val Muted = Color(0xFF92929F)
+
+data class AppEntry(
+    val name: String,
+    val packageName: String,
+    val isGame: Boolean
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             RimMapperApp()
         }
     }
 }
 
-private const val SHIZUKU_REQUEST_CODE = 1000
+fun getInstalledApps(context: Context): List<AppEntry> {
+    val intent = Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_LAUNCHER)
+    }
+
+    return context.packageManager
+        .queryIntentActivities(intent, 0)
+        .mapNotNull { resolveInfo ->
+            val appInfo = resolveInfo.activityInfo.applicationInfo
+
+            AppEntry(
+                name = resolveInfo.loadLabel(
+                    context.packageManager
+                ).toString(),
+                packageName = appInfo.packageName,
+                isGame = appInfo.flags and
+                    ApplicationInfo.FLAG_IS_GAME != 0
+            )
+        }
+        .distinctBy { it.packageName }
+        .sortedBy { it.name.lowercase() }
+}
 
 @Composable
 fun RimMapperApp() {
@@ -35,26 +71,28 @@ fun RimMapperApp() {
     var shizukuStatus by remember {
         mutableStateOf("Нажмите «Проверить»")
     }
+    var apps by remember {
+        mutableStateOf<List<AppEntry>>(emptyList())
+    }
 
-    val background = Color(0xFF101014)
-    val surface = Color(0xFF1B1B23)
-    val accent = Color(0xFF8B5CF6)
-    val text = Color.White
-    val muted = Color(0xFF92929F)
+    val context = LocalContext.current
 
     DisposableEffect(Unit) {
-        val listener = Shizuku.OnRequestPermissionResultListener {
-                requestCode, grantResult ->
+        val listener =
+            Shizuku.OnRequestPermissionResultListener {
+                    requestCode, grantResult ->
 
-            if (requestCode == SHIZUKU_REQUEST_CODE) {
-                shizukuStatus =
-                    if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                        "Разрешение Shizuku получено"
-                    } else {
-                        "Разрешение отклонено"
-                    }
+                if (requestCode == 1000) {
+                    shizukuStatus =
+                        if (grantResult ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            "Shizuku подключён ✓"
+                        } else {
+                            "Разрешение отклонено"
+                        }
+                }
             }
-        }
 
         Shizuku.addRequestPermissionResultListener(listener)
 
@@ -71,27 +109,24 @@ fun RimMapperApp() {
             }
 
             if (Shizuku.checkSelfPermission() ==
-                PackageManager.PERMISSION_GRANTED
+                android.content.pm.PackageManager.PERMISSION_GRANTED
             ) {
                 shizukuStatus = "Shizuku подключён ✓"
             } else {
                 shizukuStatus = "Ожидание разрешения..."
-
-                Shizuku.requestPermission(
-                    SHIZUKU_REQUEST_CODE
-                )
+                Shizuku.requestPermission(1000)
             }
         } catch (e: Exception) {
-            shizukuStatus = "Ошибка: ${e.message ?: "неизвестная"}"
+            shizukuStatus = "Ошибка подключения"
         }
     }
 
     MaterialTheme {
         Scaffold(
-            containerColor = background,
+            containerColor = Background,
             bottomBar = {
                 NavigationBar(
-                    containerColor = surface
+                    containerColor = SurfaceDark
                 ) {
                     listOf(
                         "Главная",
@@ -101,13 +136,18 @@ fun RimMapperApp() {
                     ).forEachIndexed { index, title ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index },
+                            onClick = {
+                                selectedTab = index
+                                if (index == 1) {
+                                    apps = getInstalledApps(context)
+                                }
+                            },
                             icon = {},
                             label = { Text(title) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedTextColor = accent,
-                                unselectedTextColor = muted,
-                                indicatorColor = accent.copy(alpha = 0.15f)
+                                selectedTextColor = Purple,
+                                unselectedTextColor = Muted,
+                                indicatorColor = Purple.copy(alpha = 0.15f)
                             )
                         )
                     }
@@ -124,14 +164,14 @@ fun RimMapperApp() {
             ) {
                 Text(
                     "RimMapper",
-                    color = text,
+                    color = White,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
                     "Control your experience",
-                    color = muted,
+                    color = Muted,
                     fontSize = 13.sp
                 )
 
@@ -141,7 +181,7 @@ fun RimMapperApp() {
                     0 -> {
                         Text(
                             "Shizuku",
-                            color = text,
+                            color = White,
                             fontSize = 20.sp
                         )
 
@@ -149,30 +189,31 @@ fun RimMapperApp() {
 
                         Card(
                             colors = CardDefaults.cardColors(
-                                containerColor = surface
+                                containerColor = SurfaceDark
                             ),
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(Modifier.padding(18.dp)) {
+                            Column(
+                                Modifier.padding(18.dp)
+                            ) {
                                 Text(
                                     "Shizuku",
-                                    color = text,
+                                    color = White,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold
                                 )
 
                                 Text(
                                     "Проверка состояния службы",
-                                    color = muted
+                                    color = Muted
                                 )
 
                                 Spacer(Modifier.height(12.dp))
 
                                 Text(
                                     shizukuStatus,
-                                    color = accent,
-                                    fontSize = 14.sp
+                                    color = Purple
                                 )
 
                                 Spacer(Modifier.height(16.dp))
@@ -182,7 +223,7 @@ fun RimMapperApp() {
                                         checkShizuku()
                                     },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = accent
+                                        containerColor = Purple
                                     )
                                 ) {
                                     Text("Проверить")
@@ -194,7 +235,7 @@ fun RimMapperApp() {
 
                         Text(
                             "Быстрые действия",
-                            color = text,
+                            color = White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -211,36 +252,107 @@ fun RimMapperApp() {
                                     .fillMaxWidth()
                                     .padding(bottom = 10.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = surface
+                                    containerColor = SurfaceDark
                                 ),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Text(
                                     it,
-                                    color = text,
+                                    color = White,
                                     modifier = Modifier.padding(18.dp)
                                 )
                             }
                         }
                     }
 
-                    1 -> Text(
-                        "Игры",
-                        color = text,
-                        fontSize = 24.sp
-                    )
+                    1 -> {
+                        Text(
+                            "Игры и приложения",
+                            color = White,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.Bold
+                        )
 
-                    2 -> Text(
-                        "Раскладки",
-                        color = text,
-                        fontSize = 24.sp
-                    )
+                        Spacer(Modifier.height(8.dp))
 
-                    3 -> Text(
-                        "Настройки",
-                        color = text,
-                        fontSize = 24.sp
-                    )
+                        Text(
+                            "Найдено: ${apps.size}",
+                            color = Muted
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+
+                        Button(
+                            onClick = {
+                                apps = getInstalledApps(context)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Purple
+                            )
+                        ) {
+                            Text("Обновить список")
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        if (apps.isEmpty()) {
+                            Text(
+                                "Приложения не найдены",
+                                color = Muted
+                            )
+                        }
+
+                        apps.forEach { app ->
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 9.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = SurfaceDark
+                                ),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(
+                                    Modifier.padding(15.dp)
+                                ) {
+                                    Text(
+                                        app.name,
+                                        color = White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp
+                                    )
+
+                                    Text(
+                                        if (app.isGame) "Игра" else "Приложение",
+                                        color = Purple,
+                                        fontSize = 12.sp
+                                    )
+
+                                    Text(
+                                        app.packageName,
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        Text(
+                            "Раскладки",
+                            color = White,
+                            fontSize = 24.sp
+                        )
+                    }
+
+                    3 -> {
+                        Text(
+                            "Настройки",
+                            color = White,
+                            fontSize = 24.sp
+                        )
+                    }
                 }
             }
         }
