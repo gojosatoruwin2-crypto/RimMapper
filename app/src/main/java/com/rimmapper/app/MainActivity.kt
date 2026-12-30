@@ -170,8 +170,9 @@ fun RimMapperApp() {
         mutableStateOf<GameProfile?>(null)
     }
 
+    // Диагностика Shizuku
     DisposableEffect(Unit) {
-        val listener =
+        val permissionListener =
             Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
                 if (requestCode == 1000) {
                     shizukuStatus =
@@ -181,17 +182,31 @@ fun RimMapperApp() {
                 }
             }
 
-        Shizuku.addRequestPermissionResultListener(listener)
+        val binderReceivedListener =
+            Shizuku.OnBinderReceivedListener {
+                shizukuStatus = "Binder получен ✓"
+            }
+
+        val binderDeadListener =
+            Shizuku.OnBinderDeadListener {
+                shizukuStatus = "Соединение потеряно"
+            }
+
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
 
         onDispose {
-            Shizuku.removeRequestPermissionResultListener(listener)
+            Shizuku.removeRequestPermissionResultListener(permissionListener)
+            Shizuku.removeBinderReceivedListener(binderReceivedListener)
+            Shizuku.removeBinderDeadListener(binderDeadListener)
         }
     }
 
     fun checkShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
-                shizukuStatus = "Shizuku не запущен"
+                shizukuStatus = "Binder не получен: Provider не подключён"
                 return
             }
 
@@ -204,7 +219,7 @@ fun RimMapperApp() {
                 Shizuku.requestPermission(1000)
             }
         } catch (e: Exception) {
-            shizukuStatus = "Ошибка подключения"
+            shizukuStatus = "Ошибка: ${e.javaClass.simpleName}"
         }
     }
 
@@ -549,7 +564,7 @@ fun RimMapperApp() {
             }
         }
 
-        if (showProfileDialog && selectedApp != null) {
+        if (showProfileDialog && selectedApp != null && editingProfile == null) {
             AlertDialog(
                 onDismissRequest = {
                     showProfileDialog = false
