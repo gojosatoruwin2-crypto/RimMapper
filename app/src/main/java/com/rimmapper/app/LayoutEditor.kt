@@ -1,228 +1,202 @@
-
 package com.rimmapper.app
 
-import android.content.Context
-import android.view.KeyEvent as AndroidKeyEvent
+import android.app.Service
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.IBinder
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
-import org.json.JSONArray
-import org.json.JSONObject
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
 
-private val EditorSurface = Color(0xFF1B1B23)
-private val EditorPurple = Color(0xFF8B5CF6)
+class OverlayService : Service() {
 
-enum class MappingType {
-    JOYSTICK,
-    BUTTON,
-    SWIPE,
-    MOUSE_LEFT,
-    MOUSE_RIGHT,
-    SCROLL_UP,
-    SCROLL_DOWN,
-    CAMERA_LOCK
-}
+    private lateinit var windowManager: WindowManager
 
-data class MappingItem(
-    val id: Long,
-    val type: MappingType,
-    val name: String,
-    val keys: List<String>,
-    val x: Float = 0.5f,
-    val y: Float = 0.5f,
-    val size: Float = 100f,
-    val endX: Float = 0.8f,
-    val endY: Float = 0.5f,
-    val alpha: Float = 0.85f
-)
+    private var overlay: View? = null
+    private var watermark: View? = null
+    private var watermarkButton: TextView? = null
+    private var editButton: TextView? = null
+    private val slotButtons = mutableListOf<TextView>()
 
-object LayoutStorage {
-    private const val PREFS = "rimmapper_layouts"
-    const val SLOT_COUNT = 5
+    private lateinit var windowParams: WindowManager.LayoutParams
 
-    private fun slotKey(profile: String, slot: Int) =
-        "${profile}_slot_${slot.coerceIn(1, SLOT_COUNT)}"
+    private var profileName = "Default"
+    private var activeSlot = 1
+    private var editMode = false
+    private var menuOpen = false
+    private var watermarkEnabled = true
 
-    fun save(context: Context, profile: String, items: List<MappingItem>) {
-        save(context, profile, 1, items)
+    private val itemViews = mutableMapOf<Long, View>()
+    private val items = mutableListOf<MappingItem>()
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        createOverlay()
+        createWatermark()
+        loadCurrentSlot()
     }
 
-    fun save(
-        context: Context,
-        profile: String,
-        slot: Int,
-        items: List<MappingItem>
-    ) {
-        val array = JSONArray()
-        items.forEach { item ->
-            array.put(JSONObject().apply {
-                put("id", item.id)
-                put("type", item.type.name)
-                put("name", item.name)
-                put("keys", JSONArray(item.keys))
-                put("x", item.x.toDouble())
-                put("y", item.y.toDouble())
-                put("size", item.size.toDouble())
-                put("endX", item.endX.toDouble())
-                put("endY", item.endY.toDouble())
-                put("alpha", item.alpha.toDouble())
-            })
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+        profileName = intent?.getStringExtra(EXTRA_PROFILE_NAME)
+            ?: profileName
+
+        activeSlot = LayoutStorage.loadActiveSlot(this, profileName)
+
+        if (overlay == null) createOverlay()
+        if (watermark == null) createWatermark()
+
+        loadCurrentSlot()
+        return START_STICKY
+    }
+
+    private fun createOverlay() {
+        if (overlay != null) return
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(5, 5, 5, 5)
         }
 
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(slotKey(profile, slot), array.toString())
-            .apply()
-    }
-
-    fun load(context: Context, profile: String): List<MappingItem> =
-        load(context, profile, 1)
-
-    fun load(
-        context: Context,
-        profile: String,
-        slot: Int
-    ): List<MappingItem> {
-        return try {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val key = slotKey(profile, slot)
-
-            val json = if (prefs.contains(key)) {
-                prefs.getString(key, "[]") ?: "[]"
-            } else if (slot == 1) {
-                prefs.getString(profile, "[]") ?: "[]"
-            } else {
-                "[]"
-            }
-
-            val array = JSONArray(json)
-            List(array.length()) { index ->
-                val obj = array.getJSONObject(index)
-                val keys = obj.getJSONArray("keys")
-
-                MappingItem(
-                    id = obj.getLong("id"),
-                    type = MappingType.valueOf(obj.getString("type")),
-                    name = obj.getString("name"),
-                    keys = List(keys.length()) { keys.getString(it) },
-                    x = obj.optDouble("x", 0.5).toFloat(),
-                    y = obj.optDouble("y", 0.5).toFloat(),
-                    size = obj.optDouble("size", 100.0).toFloat(),
-                    endX = obj.optDouble("endX", 0.8).toFloat(),
-                    endY = obj.optDouble("endY", 0.5).toFloat(),
-                    alpha = obj.optDouble("alpha", 0.85)
-                        .toFloat().coerceIn(0.1f, 1f)
-                )
-            }
-        } catch (_: Exception) {
-            emptyList()
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-    }
 
-    fun loadActiveSlot(context: Context, profile: String): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt("active_$profile", 1)
-            .coerceIn(1, SLOT_COUNT)
+        val logo = TextView(this).apply {
+            text = "RM"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = backgroundShape(0xFF292039.toInt(), 12)
+            setPadding(15, 12, 15, 12)
+            setOnClickListener { toggleMenu() }
+        }
 
-    fun saveActiveSlot(context: Context, profile: String, slot: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putInt("active_$profile", slot.coerceIn(1, SLOT_COUNT))
-            .apply()
-    }
-}
+        val dragArea = TextView(this).apply {
+            text = " ⋮"
+            textSize = 20f
+            setTextColor(0xFFB9A0FF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(8, 8, 8, 8)
+        }
 
-private fun defaultItem(type: MappingType): MappingItem {
-    val (name, keys) = when (type) {
-        MappingType.JOYSTICK -> "Джойстик" to listOf("W", "A", "S", "D")
-        MappingType.BUTTON -> "Кнопка" to listOf("SPACE")
-        MappingType.SWIPE -> "Свайп" to listOf("F")
-        MappingType.MOUSE_LEFT -> "ЛКМ" to listOf("MOUSE_LEFT")
-        MappingType.MOUSE_RIGHT -> "ПКМ" to listOf("MOUSE_RIGHT")
-        MappingType.SCROLL_UP -> "Колесо вверх" to listOf("SCROLL_UP")
-        MappingType.SCROLL_DOWN -> "Колесо вниз" to listOf("SCROLL_DOWN")
-        MappingType.CAMERA_LOCK -> "Camera Lock" to listOf("MOUSE_LOOK")
-    }
+        dragArea.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
 
-    return MappingItem(
-        id = System.currentTimeMillis(),
-        type = type,
-        name = name,
-        keys = keys
-    )
-}
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
+                if (!editMode) return false
 
-@Composable
-fun LayoutEditorScreen(profileName: String, context: Context) {
-    var selectedSlot by remember(profileName) {
-        mutableIntStateOf(LayoutStorage.loadActiveSlot(context, profileName))
-    }
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = windowParams.x
+                        startY = windowParams.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
 
-    var items by remember(profileName, selectedSlot) {
-        mutableStateOf(LayoutStorage.load(context, profileName, selectedSlot))
-    }
+                    MotionEvent.ACTION_MOVE -> {
+                        windowParams.x =
+                            startX + (event.rawX - touchX).toInt()
+                        windowParams.y =
+                            startY + (event.rawY - touchY).toInt()
 
-    var editingItem by remember { mutableStateOf<MappingItem?>(null) }
-    var showDialog by remember { mutableStateOf(false) }
+                        try {
+                            windowManager.updateViewLayout(root, windowParams)
+                        } catch (_: Exception) {
+                        }
+                        return true
+                    }
 
-    fun saveItems(updated: List<MappingItem>) {
-        items = updated
-        LayoutStorage.save(context, profileName, selectedSlot, updated)
-    }
-
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            "Редактор управления",
-            color = Color.White,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Text("Профиль: $profileName", color = EditorPurple, fontSize = 13.sp)
-        Spacer(Modifier.height(16.dp))
-
-        Text("Слоты раскладки", color = Color.White, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(9.dp))
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            for (slot in 1..LayoutStorage.SLOT_COUNT) {
-                val selected = selectedSlot == slot
-                Button(
-                    onClick = {
-                        LayoutStorage.saveActiveSlot(context, profileName, slot)
-                        selectedSlot = slot
-                    },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(0.dp, 10.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selected) EditorPurple else EditorSurface
-                    )
-                ) {
-                    Text("$slot", color = Color.White, fontWeight = FontWeight.Bold)
+                    MotionEvent.ACTION_UP -> return true
                 }
+                return false
             }
+        })
+
+        header.addView(logo)
+        header.addView(dragArea)
+        root.addView(header)
+
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10, 8, 10, 8)
+            background = backgroundShape(0xEE1B1B23.toInt(), 14)
+            visibility = View.GONE
         }
 
-        Spacer(Modifier.height(18.dp))
-        Text("Добавить элемент", color = Color.White, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
+        val title = TextView(this).apply {
+            text = "RIM MAPPER"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFFB99AFF.toInt())
+            setPadding(8, 5, 8, 10)
+        }
 
-        val addTypes = listOf(
+        editButton = createMenuButton("Режим редактирования: ВЫКЛ") {
+            editMode = !editMode
+            updateEditMode()
+        }
+
+        val slotsTitle = TextView(this).apply {
+            text = "РАСКЛАДКИ"
+            textSize = 12f
+            setTextColor(0xFFB99AFF.toInt())
+            setPadding(8, 12, 8, 5)
+        }
+
+        val slotsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        slotButtons.clear()
+
+        for (slot in 1..LayoutStorage.SLOT_COUNT) {
+            val button = TextView(this).apply {
+                text = slot.toString()
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = backgroundShape(0xFF292832.toInt(), 9)
+                setPadding(13, 10, 13, 10)
+                setOnClickListener { switchSlot(slot) }
+            }
+
+            val params = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+            params.setMargins(3, 0, 3, 0)
+            slotsRow.addView(button, params)
+            slotButtons.add(button)
+        }
+
+        val addTitle = TextView(this).apply {
+            text = "ДОБАВИТЬ ЭЛЕМЕНТ"
+            textSize = 12f
+            setTextColor(0xFFB99AFF.toInt())
+            setPadding(8, 12, 8, 5)
+        }
+
+        val addButtons = listOf(
             MappingType.JOYSTICK to "＋ Джойстик",
             MappingType.BUTTON to "＋ Кнопка",
             MappingType.SWIPE to "＋ Свайп",
@@ -233,287 +207,466 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
             MappingType.CAMERA_LOCK to "＋ Camera Lock"
         )
 
-        addTypes.forEach { (type, title) ->
-            EditorAddButton(title) {
-                editingItem = defaultItem(type)
-                showDialog = true
-            }
+        menu.addView(title)
+        menu.addView(editButton)
+        menu.addView(slotsTitle)
+        menu.addView(slotsRow)
+        menu.addView(addTitle)
+
+        addButtons.forEach { (type, label) ->
+            menu.addView(createMenuButton(label) {
+                addItem(type)
+            })
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "Элементы раскладки (${items.size})",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp
-        )
-        Spacer(Modifier.height(10.dp))
+        watermarkButton = createMenuButton("") {
+            watermarkEnabled = !watermarkEnabled
+            updateWatermark()
+            updateWatermarkButton()
+        }
 
-        if (items.isEmpty()) {
-            Text("Раскладка пока пустая", color = Color(0xFF92929F))
+        val close = createMenuButton("Закрыть RimMapper") {
+            stopSelf()
+        }
+
+        menu.addView(watermarkButton)
+        menu.addView(close)
+
+        root.addView(menu)
+
+        windowParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 30
+            y = 150
+        }
+
+        overlay = root
+
+        try {
+            windowManager.addView(root, windowParams)
+            updateSlotButtons()
+            updateWatermarkButton()
+        } catch (_: Exception) {
+            overlay = null
+            stopSelf()
+        }
+    }
+
+    private fun createMenuButton(
+        textValue: String,
+        action: () -> Unit
+    ): TextView {
+        return TextView(this).apply {
+            text = textValue
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(10, 12, 10, 12)
+            background = backgroundShape(0xFF292832.toInt(), 10)
+
+            setOnClickListener { action() }
+
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 3, 0, 3)
+            }
+        }
+    }
+
+    private fun toggleMenu() {
+        menuOpen = !menuOpen
+        val root = overlay as? LinearLayout ?: return
+        val menu = root.getChildAt(1) ?: return
+        menu.visibility = if (menuOpen) View.VISIBLE else View.GONE
+    }
+
+    private fun switchSlot(slot: Int) {
+        if (slot !in 1..LayoutStorage.SLOT_COUNT) return
+        if (slot == activeSlot) return
+
+        saveCurrentSlot()
+        activeSlot = slot
+
+        LayoutStorage.saveActiveSlot(this, profileName, activeSlot)
+
+        loadCurrentSlot()
+        updateSlotButtons()
+    }
+
+    private fun updateSlotButtons() {
+        slotButtons.forEachIndexed { index, button ->
+            val selected = index + 1 == activeSlot
+            button.background = backgroundShape(
+                if (selected) 0xFF7045B5.toInt()
+                else 0xFF292832.toInt(),
+                9
+            )
+        }
+    }
+
+    private fun addItem(type: MappingType) {
+        if (!editMode) {
+            editMode = true
+            updateEditMode()
+        }
+
+        val item = when (type) {
+            MappingType.JOYSTICK -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Джойстик",
+                keys = listOf("W", "A", "S", "D"),
+                x = 0.25f,
+                y = 0.65f
+            )
+
+            MappingType.BUTTON -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Кнопка",
+                keys = listOf("SPACE"),
+                x = 0.75f,
+                y = 0.65f
+            )
+
+            MappingType.SWIPE -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Свайп",
+                keys = listOf("F"),
+                x = 0.5f,
+                y = 0.5f
+            )
+
+            MappingType.MOUSE_LEFT -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "ЛКМ",
+                keys = listOf("MOUSE_LEFT"),
+                x = 0.7f,
+                y = 0.7f
+            )
+
+            MappingType.MOUSE_RIGHT -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "ПКМ",
+                keys = listOf("MOUSE_RIGHT"),
+                x = 0.8f,
+                y = 0.7f
+            )
+
+            MappingType.SCROLL_UP -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Колесо вверх",
+                keys = listOf("SCROLL_UP"),
+                x = 0.5f,
+                y = 0.4f
+            )
+
+            MappingType.SCROLL_DOWN -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Колесо вниз",
+                keys = listOf("SCROLL_DOWN"),
+                x = 0.5f,
+                y = 0.6f
+            )
+
+            MappingType.CAMERA_LOCK -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Camera Lock",
+                keys = listOf("MOUSE_LOOK"),
+                x = 0.5f,
+                y = 0.3f
+            )
+        }
+
+        items.add(item)
+        createItemOverlay(item)
+        saveCurrentSlot()
+    }
+
+    private fun loadCurrentSlot() {
+        removeItemOverlays()
+        items.clear()
+
+        items.addAll(
+            LayoutStorage.load(this, profileName, activeSlot)
+        )
+
+        items.forEach { createItemOverlay(it) }
+        updateSlotButtons()
+    }
+
+    private fun saveCurrentSlot() {
+        LayoutStorage.save(this, profileName, activeSlot, items)
+    }
+
+    private fun itemDisplayText(item: MappingItem): String {
+        val key = item.keys.firstOrNull() ?: item.name
+
+        return when (item.type) {
+            MappingType.JOYSTICK ->
+                "✥\n${item.keys.joinToString(" ")}"
+
+            MappingType.BUTTON -> key
+
+            MappingType.SWIPE ->
+                "↔\n$key"
+
+            MappingType.MOUSE_LEFT ->
+                "ЛКМ"
+
+            MappingType.MOUSE_RIGHT ->
+                "ПКМ"
+
+            MappingType.SCROLL_UP ->
+                "Колесо ↑"
+
+            MappingType.SCROLL_DOWN ->
+                "Колесо ↓"
+
+            MappingType.CAMERA_LOCK ->
+                "CAM\nLOCK"
+        }
+    }
+
+    private fun createItemOverlay(item: MappingItem) {
+        val view = TextView(this).apply {
+            text = itemDisplayText(item)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = backgroundShape(0xDD292039.toInt(), 14)
+            setPadding(12, 12, 12, 12)
+            alpha = item.alpha.coerceIn(0.1f, 1f)
+        }
+
+        val params = WindowManager.LayoutParams(
+            item.size.toInt().coerceAtLeast(55),
+            item.size.toInt().coerceAtLeast(55),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                if (editMode) 0
+                else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (
+                item.x * resources.displayMetrics.widthPixels
+            ).toInt()
+
+            y = (
+                item.y * resources.displayMetrics.heightPixels
+            ).toInt()
+        }
+
+        view.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                if (!editMode) return false
+
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = params.x
+                        startY = params.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x =
+                            startX + (event.rawX - touchX).toInt()
+                        params.y =
+                            startY + (event.rawY - touchY).toInt()
+
+                        try {
+                            windowManager.updateViewLayout(view, params)
+                        } catch (_: Exception) {
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_UP -> {
+                        val newX = (
+                            params.x.toFloat() /
+                                resources.displayMetrics.widthPixels
+                            ).coerceIn(0f, 1f)
+
+                        val newY = (
+                            params.y.toFloat() /
+                                resources.displayMetrics.heightPixels
+                            ).coerceIn(0f, 1f)
+
+                        val index = items.indexOfFirst {
+                            it.id == item.id
+                        }
+
+                        if (index != -1) {
+                            items[index] = items[index].copy(
+                                x = newX,
+                                y = newY
+                            )
+                        }
+
+                        saveCurrentSlot()
+                        return true
+                    }
+                }
+
+                return false
+            }
+        })
+
+        try {
+            windowManager.addView(view, params)
+            itemViews[item.id] = view
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateEditMode() {
+        editButton?.text = if (editMode) {
+            "Режим редактирования: ВКЛ"
+        } else {
+            "Режим редактирования: ВЫКЛ"
         }
 
         items.forEach { item ->
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = EditorSurface)
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(item.name, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text(
-                        item.type.name,
-                        color = EditorPurple,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        "Клавиши: ${item.keys.joinToString(", ")}",
-                        color = Color(0xFF92929F),
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        "Размер: ${item.size.toInt()} · Прозрачность: ${(item.alpha * 100).toInt()}%",
-                        color = Color(0xFF92929F),
-                        fontSize = 12.sp
-                    )
+            val view = itemViews[item.id] ?: return@forEach
+            val params = view.layoutParams as?
+                WindowManager.LayoutParams ?: return@forEach
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = {
-                            editingItem = item
-                            showDialog = true
-                        }) {
-                            Text("Изменить", color = EditorPurple)
-                        }
+            params.flags =
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    if (editMode) 0
+                    else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 
-                        TextButton(onClick = {
-                            saveItems(items.filterNot { it.id == item.id })
-                        }) {
-                            Text("Удалить", color = Color(0xFFFF6B6B))
-                        }
-                    }
-                }
+            try {
+                windowManager.updateViewLayout(view, params)
+            } catch (_: Exception) {
             }
+        }
+
+        saveCurrentSlot()
+    }
+
+    private fun removeItemOverlays() {
+        itemViews.values.forEach { view ->
+            try {
+                windowManager.removeView(view)
+            } catch (_: Exception) {
+            }
+        }
+        itemViews.clear()
+    }
+
+    private fun updateWatermarkButton() {
+        watermarkButton?.text = if (watermarkEnabled) {
+            "Водяной знак: ВКЛ"
+        } else {
+            "Водяной знак: ВЫКЛ"
         }
     }
 
-    if (showDialog && editingItem != null) {
-        MappingEditDialog(
-            item = editingItem!!,
-            onDismiss = {
-                showDialog = false
-                editingItem = null
-            },
-            onSave = { updated ->
-                val result = if (items.any { it.id == updated.id }) {
-                    items.map { if (it.id == updated.id) updated else it }
-                } else {
-                    items + updated
-                }
-                saveItems(result)
-                showDialog = false
-                editingItem = null
-            }
-        )
-    }
-}
+    private fun createWatermark() {
+        if (watermark != null) return
 
-@Composable
-private fun EditorAddButton(title: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).height(48.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = EditorSurface)
-    ) {
-        Text(title, color = Color.White)
-    }
-}
+        val logo = TextView(this).apply {
+            text = "RM"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0x99FFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(12, 8, 12, 8)
+            background = backgroundShape(0x55292039, 12)
+        }
 
-@Composable
-private fun MappingEditDialog(
-    item: MappingItem,
-    onDismiss: () -> Unit,
-    onSave: (MappingItem) -> Unit
-) {
-    val context = LocalContext.current
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 20
+            y = 30
+        }
 
-    var name by remember(item.id) { mutableStateOf(item.name) }
-    var keys by remember(item.id) {
-        mutableStateOf(
-            if (item.type == MappingType.JOYSTICK) {
-                (0 until 4).map { item.keys.getOrElse(it) { "" } }
-            } else {
-                listOf(item.keys.firstOrNull() ?: "")
-            }
-        )
-    }
-    var size by remember(item.id) { mutableStateOf(item.size.toString()) }
-    var alpha by remember(item.id) {
-        mutableFloatStateOf(item.alpha.coerceIn(0.1f, 1f))
-    }
-    var waitingFor by remember { mutableStateOf<Int?>(null) }
+        watermark = logo
 
-    val directions = listOf("↑", "←", "↓", "→")
-
-    fun keyName(code: Int): String = when (code) {
-        AndroidKeyEvent.KEYCODE_DPAD_UP -> "↑"
-        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> "←"
-        AndroidKeyEvent.KEYCODE_DPAD_DOWN -> "↓"
-        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> "→"
-        AndroidKeyEvent.KEYCODE_SPACE -> "SPACE"
-        AndroidKeyEvent.KEYCODE_ENTER -> "ENTER"
-        AndroidKeyEvent.KEYCODE_DEL -> "BACKSPACE"
-        AndroidKeyEvent.KEYCODE_ESCAPE -> "ESC"
-        AndroidKeyEvent.KEYCODE_TAB -> "TAB"
-        AndroidKeyEvent.KEYCODE_CTRL_LEFT -> "LCTRL"
-        AndroidKeyEvent.KEYCODE_CTRL_RIGHT -> "RCTRL"
-        AndroidKeyEvent.KEYCODE_SHIFT_LEFT -> "LSHIFT"
-        AndroidKeyEvent.KEYCODE_SHIFT_RIGHT -> "RSHIFT"
-        AndroidKeyEvent.KEYCODE_ALT_LEFT -> "LALT"
-        AndroidKeyEvent.KEYCODE_ALT_RIGHT -> "RALT"
-        else -> AndroidKeyEvent.keyCodeToString(code)
-            .removePrefix("KEYCODE_").replace("_", " ")
-    }
-
-    val keyCaptureView = remember {
-        object : View(context) {
-            var onKeyCaptured: ((Int) -> Unit)? = null
-
-            init {
-                isFocusable = true
-                isFocusableInTouchMode = true
-            }
-
-            override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
-                if (
-                    event.action == AndroidKeyEvent.ACTION_DOWN &&
-                    event.keyCode != AndroidKeyEvent.KEYCODE_UNKNOWN
-                ) {
-                    onKeyCaptured?.invoke(event.keyCode)
-                    return true
-                }
-                return super.dispatchKeyEvent(event)
-            }
+        try {
+            windowManager.addView(logo, params)
+            updateWatermark()
+        } catch (_: Exception) {
+            watermark = null
         }
     }
 
-    keyCaptureView.onKeyCaptured = { code ->
-        waitingFor?.let { index ->
-            keys = keys.toMutableList().also {
-                while (it.size <= index) it.add("")
-                it[index] = keyName(code)
-            }
-            waitingFor = null
+    private fun updateWatermark() {
+        watermark?.visibility = if (watermarkEnabled) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = EditorSurface,
-        title = {
-            Text("Настройка элемента", color = Color.White, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column {
-                AndroidView(factory = { keyCaptureView }, modifier = Modifier.size(1.dp))
+    private fun backgroundShape(
+        color: Int,
+        radius: Int
+    ): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+            setStroke(1, 0xFF8B5CF6.toInt())
+        }
+    }
 
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Название") },
-                    singleLine = true
-                )
+    override fun onDestroy() {
+        saveCurrentSlot()
+        removeItemOverlays()
 
-                Spacer(Modifier.height(14.dp))
-                Text("Назначение клавиш", color = Color.White, fontWeight = FontWeight.Bold)
-
-                val keyCount = if (item.type == MappingType.JOYSTICK) 4 else 1
-
-                repeat(keyCount) { index ->
-                    val label = if (item.type == MappingType.JOYSTICK) {
-                        directions[index]
-                    } else {
-                        "Клавиша"
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(label, color = Color.White)
-                        OutlinedButton(
-                            onClick = {
-                                waitingFor = index
-                                keyCaptureView.requestFocus()
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (waitingFor == index) EditorPurple else Color.Gray
-                            )
-                        ) {
-                            Text(
-                                keys.getOrElse(index) { "" }.ifEmpty { "Назначить" },
-                                color = EditorPurple
-                            )
-                        }
-                    }
-                }
-
-                if (waitingFor != null) {
-                    Text(
-                        "Нажмите нужную клавишу на физической клавиатуре",
-                        color = Color.White
-                    )
-                    TextButton(onClick = { waitingFor = null }) {
-                        Text("Отмена назначения", color = Color.Gray)
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                Text("Размер кнопки", color = Color.White, fontWeight = FontWeight.Bold)
-                OutlinedTextField(
-                    value = size,
-                    onValueChange = { size = it },
-                    label = { Text("Размер (30–300)") },
-                    singleLine = true
-                )
-
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Прозрачность: ${(alpha * 100).toInt()}%",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                Slider(
-                    value = alpha,
-                    onValueChange = { alpha = it },
-                    valueRange = 0.1f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = EditorPurple,
-                        activeTrackColor = EditorPurple
-                    )
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(
-                    item.copy(
-                        name = name.trim().ifEmpty { item.name },
-                        keys = keys,
-                        size = size.toFloatOrNull()?.coerceIn(30f, 300f) ?: item.size,
-                        alpha = alpha.coerceIn(0.1f, 1f)
-                    )
-                )
-            }) {
-                Text("Сохранить", color = EditorPurple)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Отмена", color = Color.Gray)
+        overlay?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
             }
         }
-    )
+
+        watermark?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+
+        overlay = null
+        watermark = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_SHOW = "com.rimmapper.app.SHOW_OVERLAY"
+        const val EXTRA_PROFILE_NAME = "com.rimmapper.app.PROFILE_NAME"
+    }
 }
