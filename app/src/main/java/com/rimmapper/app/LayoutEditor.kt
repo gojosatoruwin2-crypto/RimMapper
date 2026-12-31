@@ -2,16 +2,21 @@
 package com.rimmapper.app
 
 import android.content.Context
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -326,21 +331,103 @@ private fun MappingEditDialog(
     }
 
     var keys by remember(item.id) {
-        mutableStateOf(item.keys.joinToString(", "))
+        mutableStateOf(
+            if (item.type == MappingType.JOYSTICK) {
+                (0 until 4).map { item.keys.getOrElse(it) { "" } }
+            } else {
+                listOf(item.keys.firstOrNull() ?: "")
+            }
+        )
     }
 
     var size by remember(item.id) {
         mutableStateOf(item.size.toString())
     }
 
+    var waitingFor by remember {
+        mutableStateOf<Int?>(null)
+    }
+
+    val focusRequester = remember {
+        FocusRequester()
+    }
+
+    LaunchedEffect(waitingFor) {
+        if (waitingFor != null) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    val directions = listOf("↑", "←", "↓", "→")
+
+    fun keyName(code: Int): String {
+        return when (code) {
+            AndroidKeyEvent.KEYCODE_DPAD_UP -> "↑"
+            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> "←"
+            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> "↓"
+            AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> "→"
+            AndroidKeyEvent.KEYCODE_SPACE -> "SPACE"
+            AndroidKeyEvent.KEYCODE_ENTER -> "ENTER"
+            AndroidKeyEvent.KEYCODE_DEL -> "BACKSPACE"
+            AndroidKeyEvent.KEYCODE_ESCAPE -> "ESC"
+            AndroidKeyEvent.KEYCODE_TAB -> "TAB"
+            AndroidKeyEvent.KEYCODE_CTRL_LEFT -> "LCTRL"
+            AndroidKeyEvent.KEYCODE_CTRL_RIGHT -> "RCTRL"
+            AndroidKeyEvent.KEYCODE_SHIFT_LEFT -> "LSHIFT"
+            AndroidKeyEvent.KEYCODE_SHIFT_RIGHT -> "RSHIFT"
+            AndroidKeyEvent.KEYCODE_ALT_LEFT -> "LALT"
+            AndroidKeyEvent.KEYCODE_ALT_RIGHT -> "RALT"
+            else -> {
+                AndroidKeyEvent.keyCodeToString(code)
+                    .removePrefix("KEYCODE_")
+                    .replace("_", " ")
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = EditorSurface,
         title = {
-            Text("Настройка элемента", color = Color.White)
+            Text(
+                "Настройка элемента",
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
         },
         text = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .focusRequester(focusRequester)
+                    .onPreviewKeyEvent { event ->
+                        val index = waitingFor
+
+                        if (
+                            index != null &&
+                            event.type == KeyEventType.KeyDown
+                        ) {
+                            val code = event.nativeKeyEvent.keyCode
+
+                            if (code != AndroidKeyEvent.KEYCODE_UNKNOWN) {
+                                keys = keys.toMutableList().also {
+                                    while (it.size <= index) {
+                                        it.add("")
+                                    }
+
+                                    it[index] = keyName(code)
+                                }
+
+                                waitingFor = null
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                    .focusable()
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -348,18 +435,93 @@ private fun MappingEditDialog(
                     singleLine = true
                 )
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(16.dp))
 
-                OutlinedTextField(
-                    value = keys,
-                    onValueChange = { keys = it },
-                    label = { Text("Клавиши через запятую") },
-                    supportingText = {
-                        Text("Например: W, A, S, D или I, J, K, L")
-                    }
+                Text(
+                    "Назначение клавиш",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
                 )
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+
+                val keyCount =
+                    if (item.type == MappingType.JOYSTICK) 4 else 1
+
+                repeat(keyCount) { index ->
+                    val label = when (item.type) {
+                        MappingType.JOYSTICK -> directions[index]
+                        MappingType.BUTTON -> "Клавиша"
+                        MappingType.SWIPE -> "Запуск свайпа"
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            label,
+                            color = Color.White,
+                            fontSize = 16.sp
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                waitingFor = index
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (waitingFor == index)
+                                    EditorPurple
+                                else Color(0xFF555560)
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                keys.getOrElse(index) { "" }
+                                    .ifEmpty { "Назначить" },
+                                color = EditorPurple
+                            )
+
+                            Spacer(Modifier.width(6.dp))
+
+                            Text(
+                                "✎",
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                if (waitingFor != null) {
+                    Spacer(Modifier.height(12.dp))
+
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = EditorPurple.copy(alpha = 0.15f)
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            "Ожидание ввода\nНажмите нужную клавишу на клавиатуре",
+                            color = Color.White,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+
+                    TextButton(
+                        onClick = {
+                            waitingFor = null
+                        }
+                    ) {
+                        Text("Отмена назначения", color = Color.Gray)
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 OutlinedTextField(
                     value = size,
@@ -372,18 +534,14 @@ private fun MappingEditDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val parsedKeys = keys
-                        .split(",")
-                        .map { it.trim().uppercase() }
-                        .filter { it.isNotEmpty() }
-                        .distinct()
+                    waitingFor = null
 
                     onSave(
                         item.copy(
                             name = name.trim().ifEmpty {
                                 item.name
                             },
-                            keys = parsedKeys,
+                            keys = keys,
                             size = size.toFloatOrNull()
                                 ?.coerceIn(30f, 300f)
                                 ?: item.size
@@ -395,7 +553,9 @@ private fun MappingEditDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss
+            ) {
                 Text("Отмена", color = Color.Gray)
             }
         }
