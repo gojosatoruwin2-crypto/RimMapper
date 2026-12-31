@@ -1,9 +1,9 @@
-
 package com.rimmapper.app
 
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.Parcel
 import rikka.shizuku.Shizuku
@@ -31,7 +31,7 @@ object ShizukuManager {
         return try {
             isRunning() &&
                 Shizuku.checkSelfPermission() ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+                PackageManager.PERMISSION_GRANTED
         } catch (_: Exception) {
             false
         }
@@ -55,7 +55,9 @@ object ShizukuManager {
             return
         }
 
-        if (isServiceConnected && serviceBinder?.isBinderAlive == true) {
+        if (isServiceConnected &&
+            serviceBinder?.isBinderAlive == true
+        ) {
             onStatus("InputService уже подключён")
             return
         }
@@ -75,7 +77,8 @@ object ShizukuManager {
                 service: IBinder?
             ) {
                 serviceBinder = service
-                isServiceConnected = service?.isBinderAlive == true
+                isServiceConnected =
+                    service?.isBinderAlive == true
 
                 onStatus(
                     if (isServiceConnected)
@@ -85,7 +88,9 @@ object ShizukuManager {
                 )
             }
 
-            override fun onServiceDisconnected(name: ComponentName?) {
+            override fun onServiceDisconnected(
+                name: ComponentName?
+            ) {
                 serviceBinder = null
                 isServiceConnected = false
                 onStatus("InputService отключён")
@@ -101,26 +106,54 @@ object ShizukuManager {
         } catch (e: Exception) {
             serviceBinder = null
             isServiceConnected = false
-            onStatus("Ошибка запуска: ${e.message}")
+            onStatus("Ошибка запуска: ${e.javaClass.simpleName}")
         }
     }
 
     fun pingInputService(): Boolean {
+        return transactRequest(
+            InputService.TRANSACTION_PING
+        ) { _, reply ->
+            reply.readInt() == 1
+        }
+    }
+
+    fun sendTestKeyEvent(keyCode: Int): Boolean {
+        if (keyCode !in 0..288) return false
+
+        return transactRequest(
+            InputService.TRANSACTION_KEY_EVENT
+        ) { data, reply ->
+            data.writeInt(keyCode)
+            reply.readInt() == 1
+        }
+    }
+
+    private fun transactRequest(
+        transaction: Int,
+        prepare: (Parcel, Parcel) -> Boolean
+    ): Boolean {
         val binder = serviceBinder ?: return false
+
         if (!binder.isBinderAlive) return false
 
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
 
         return try {
-            binder.transact(
-                InputService.TRANSACTION_PING,
+            if (!prepare(data, reply)) return false
+
+            val success = binder.transact(
+                transaction,
                 data,
                 reply,
                 0
             )
+
+            if (!success) return false
+
             reply.readException()
-            reply.readInt() == 1
+            true
         } catch (_: Exception) {
             false
         } finally {
@@ -135,7 +168,11 @@ object ShizukuManager {
 
         if (args != null && connection != null) {
             try {
-                Shizuku.unbindUserService(args, connection, true)
+                Shizuku.unbindUserService(
+                    args,
+                    connection,
+                    true
+                )
             } catch (_: Exception) {
             }
         }
