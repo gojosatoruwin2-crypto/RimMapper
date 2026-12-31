@@ -38,7 +38,8 @@ data class MappingItem(
     val y: Float = 0.5f,
     val size: Float = 100f,
     val endX: Float = 0.8f,
-    val endY: Float = 0.5f
+    val endY: Float = 0.5f,
+    val alpha: Float = 0.85f
 )
 
 object LayoutStorage {
@@ -76,6 +77,7 @@ object LayoutStorage {
                 put("size", item.size.toDouble())
                 put("endX", item.endX.toDouble())
                 put("endY", item.endY.toDouble())
+                put("alpha", item.alpha.toDouble())
             })
         }
 
@@ -105,7 +107,6 @@ object LayoutStorage {
 
             val key = slotKey(profile, slot)
 
-            // Перенос старой раскладки в первый слот.
             val json = if (prefs.contains(key)) {
                 prefs.getString(key, "[]") ?: "[]"
             } else if (slot == 1) {
@@ -133,7 +134,10 @@ object LayoutStorage {
                     y = obj.optDouble("y", 0.5).toFloat(),
                     size = obj.optDouble("size", 100.0).toFloat(),
                     endX = obj.optDouble("endX", 0.8).toFloat(),
-                    endY = obj.optDouble("endY", 0.5).toFloat()
+                    endY = obj.optDouble("endY", 0.5).toFloat(),
+                    alpha = obj.optDouble("alpha", 0.85)
+                        .toFloat()
+                        .coerceIn(0.1f, 1f)
                 )
             }
         } catch (_: Exception) {
@@ -359,6 +363,12 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
                         fontSize = 12.sp
                     )
 
+                    Text(
+                        "Размер: ${item.size.toInt()} · Прозрачность: ${(item.alpha * 100).toInt()}%",
+                        color = Color(0xFF92929F),
+                        fontSize = 12.sp
+                    )
+
                     Spacer(Modifier.height(8.dp))
 
                     Row(
@@ -464,6 +474,10 @@ private fun MappingEditDialog(
 
     var size by remember(item.id) {
         mutableStateOf(item.size.toString())
+    }
+
+    var alpha by remember(item.id) {
+        mutableFloatStateOf(item.alpha.coerceIn(0.1f, 1f))
     }
 
     var waitingFor by remember {
@@ -645,13 +659,41 @@ private fun MappingEditDialog(
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
+
+                Text(
+                    "Размер кнопки",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(6.dp))
 
                 OutlinedTextField(
                     value = size,
                     onValueChange = { size = it },
-                    label = { Text("Размер") },
+                    label = { Text("Размер (30–300)") },
                     singleLine = true
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                Text(
+                    "Прозрачность: ${(alpha * 100).toInt()}%",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Slider(
+                    value = alpha,
+                    onValueChange = {
+                        alpha = it
+                    },
+                    valueRange = 0.1f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = EditorPurple,
+                        activeTrackColor = EditorPurple
+                    )
                 )
             }
         },
@@ -664,7 +706,8 @@ private fun MappingEditDialog(
                         name = name.trim().ifEmpty { item.name },
                         keys = keys,
                         size = size.toFloatOrNull()
-                            ?.coerceIn(30f, 300f) ?: item.size
+                            ?.coerceIn(30f, 300f) ?: item.size,
+                        alpha = alpha.coerceIn(0.1f, 1f)
                     )
                 )
             }) {
