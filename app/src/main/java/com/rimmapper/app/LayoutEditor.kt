@@ -4,7 +4,6 @@ package com.rimmapper.app
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,9 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -25,7 +21,6 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val EditorBackground = Color(0xFF101014)
 private val EditorSurface = Color(0xFF1B1B23)
 private val EditorPurple = Color(0xFF8B5CF6)
 
@@ -118,7 +113,7 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
         LayoutStorage.save(context, profileName, updated)
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth()) {
         Text(
             "Редактор управления",
             color = Color.White,
@@ -240,7 +235,9 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
             },
             onSave = { updated ->
                 val newItems = if (items.any { it.id == updated.id }) {
-                    items.map { if (it.id == updated.id) updated else it }
+                    items.map {
+                        if (it.id == updated.id) updated else it
+                    }
                 } else {
                     items + updated
                 }
@@ -341,8 +338,8 @@ private fun MappingEditDialog(
                     .onPreviewKeyEvent { event ->
                         val index = waitingFor
 
-                        if (index != null && event.type == KeyEventType.KeyDown) {
-                            val code = event.key.nativeKeyCode
+                        if (index != null) {
+                            val code = event.key.keyCode.toInt()
 
                             if (code != AndroidKeyEvent.KEYCODE_UNKNOWN) {
                                 keys = keys.toMutableList().also {
@@ -452,6 +449,7 @@ private fun MappingEditDialog(
         confirmButton = {
             TextButton(onClick = {
                 waitingFor = null
+
                 onSave(
                     item.copy(
                         name = name.trim().ifEmpty { item.name },
