@@ -1,4 +1,3 @@
-
 package com.rimmapper.app
 
 import android.app.Service
@@ -38,9 +37,7 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-
         createOverlay()
         createWatermark()
         loadCurrentSlot()
@@ -51,20 +48,15 @@ class OverlayService : Service() {
         flags: Int,
         startId: Int
     ): Int {
-
         profileName = intent?.getStringExtra(EXTRA_PROFILE_NAME)
             ?: profileName
 
-        activeSlot = LayoutStorage.loadActiveSlot(
-            this,
-            profileName
-        )
+        activeSlot = LayoutStorage.loadActiveSlot(this, profileName)
 
         if (overlay == null) createOverlay()
         if (watermark == null) createWatermark()
 
         loadCurrentSlot()
-
         return START_STICKY
     }
 
@@ -89,10 +81,7 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER
             background = backgroundShape(0xFF292039.toInt(), 12)
             setPadding(15, 12, 15, 12)
-
-            setOnClickListener {
-                toggleMenu()
-            }
+            setOnClickListener { toggleMenu() }
         }
 
         val dragArea = TextView(this).apply {
@@ -104,16 +93,12 @@ class OverlayService : Service() {
         }
 
         dragArea.setOnTouchListener(object : View.OnTouchListener {
-
             private var startX = 0
             private var startY = 0
             private var touchX = 0f
             private var touchY = 0f
 
-            override fun onTouch(
-                view: View,
-                event: MotionEvent
-            ): Boolean {
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
                 if (!editMode) return false
 
                 when (event.action) {
@@ -128,24 +113,18 @@ class OverlayService : Service() {
                     MotionEvent.ACTION_MOVE -> {
                         windowParams.x =
                             startX + (event.rawX - touchX).toInt()
-
                         windowParams.y =
                             startY + (event.rawY - touchY).toInt()
 
                         try {
-                            windowManager.updateViewLayout(
-                                root,
-                                windowParams
-                            )
+                            windowManager.updateViewLayout(root, windowParams)
                         } catch (_: Exception) {
                         }
-
                         return true
                     }
 
                     MotionEvent.ACTION_UP -> return true
                 }
-
                 return false
             }
         })
@@ -169,9 +148,7 @@ class OverlayService : Service() {
             setPadding(8, 5, 8, 10)
         }
 
-        editButton = createMenuButton(
-            "Режим редактирования: ВЫКЛ"
-        ) {
+        editButton = createMenuButton("Режим редактирования: ВЫКЛ") {
             editMode = !editMode
             updateEditMode()
         }
@@ -199,10 +176,7 @@ class OverlayService : Service() {
                 setTextColor(Color.WHITE)
                 background = backgroundShape(0xFF292832.toInt(), 9)
                 setPadding(13, 10, 13, 10)
-
-                setOnClickListener {
-                    switchSlot(slot)
-                }
+                setOnClickListener { switchSlot(slot) }
             }
 
             val params = LinearLayout.LayoutParams(
@@ -210,7 +184,6 @@ class OverlayService : Service() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 1f
             )
-
             params.setMargins(3, 0, 3, 0)
             slotsRow.addView(button, params)
             slotButtons.add(button)
@@ -223,16 +196,27 @@ class OverlayService : Service() {
             setPadding(8, 12, 8, 5)
         }
 
-        val joystickButton = createMenuButton("＋ Джойстик") {
-            addItem(MappingType.JOYSTICK)
-        }
+        val addButtons = listOf(
+            MappingType.JOYSTICK to "＋ Джойстик",
+            MappingType.BUTTON to "＋ Кнопка",
+            MappingType.SWIPE to "＋ Свайп",
+            MappingType.MOUSE_LEFT to "＋ ЛКМ",
+            MappingType.MOUSE_RIGHT to "＋ ПКМ",
+            MappingType.SCROLL_UP to "＋ Колесо вверх",
+            MappingType.SCROLL_DOWN to "＋ Колесо вниз",
+            MappingType.CAMERA_LOCK to "＋ Camera Lock"
+        )
 
-        val normalButton = createMenuButton("＋ Кнопка") {
-            addItem(MappingType.BUTTON)
-        }
+        menu.addView(title)
+        menu.addView(editButton)
+        menu.addView(slotsTitle)
+        menu.addView(slotsRow)
+        menu.addView(addTitle)
 
-        val swipeButton = createMenuButton("＋ Свайп") {
-            addItem(MappingType.SWIPE)
+        addButtons.forEach { (type, label) ->
+            menu.addView(createMenuButton(label) {
+                addItem(type)
+            })
         }
 
         watermarkButton = createMenuButton("") {
@@ -245,14 +229,6 @@ class OverlayService : Service() {
             stopSelf()
         }
 
-        menu.addView(title)
-        menu.addView(editButton)
-        menu.addView(slotsTitle)
-        menu.addView(slotsRow)
-        menu.addView(addTitle)
-        menu.addView(joystickButton)
-        menu.addView(normalButton)
-        menu.addView(swipeButton)
         menu.addView(watermarkButton)
         menu.addView(close)
 
@@ -293,31 +269,22 @@ class OverlayService : Service() {
             setPadding(10, 12, 10, 12)
             background = backgroundShape(0xFF292832.toInt(), 10)
 
-            setOnClickListener {
-                action()
-            }
+            setOnClickListener { action() }
 
-            val params = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-
-            params.setMargins(0, 3, 0, 3)
-            layoutParams = params
+            ).apply {
+                setMargins(0, 3, 0, 3)
+            }
         }
     }
 
     private fun toggleMenu() {
         menuOpen = !menuOpen
-
         val root = overlay as? LinearLayout ?: return
         val menu = root.getChildAt(1) ?: return
-
-        menu.visibility = if (menuOpen) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
+        menu.visibility = if (menuOpen) View.VISIBLE else View.GONE
     }
 
     private fun switchSlot(slot: Int) {
@@ -325,14 +292,9 @@ class OverlayService : Service() {
         if (slot == activeSlot) return
 
         saveCurrentSlot()
-
         activeSlot = slot
 
-        LayoutStorage.saveActiveSlot(
-            this,
-            profileName,
-            activeSlot
-        )
+        LayoutStorage.saveActiveSlot(this, profileName, activeSlot)
 
         loadCurrentSlot()
         updateSlotButtons()
@@ -341,7 +303,6 @@ class OverlayService : Service() {
     private fun updateSlotButtons() {
         slotButtons.forEachIndexed { index, button ->
             val selected = index + 1 == activeSlot
-
             button.background = backgroundShape(
                 if (selected) 0xFF7045B5.toInt()
                 else 0xFF292832.toInt(),
@@ -383,6 +344,51 @@ class OverlayService : Service() {
                 x = 0.5f,
                 y = 0.5f
             )
+
+            MappingType.MOUSE_LEFT -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "ЛКМ",
+                keys = listOf("MOUSE_LEFT"),
+                x = 0.7f,
+                y = 0.7f
+            )
+
+            MappingType.MOUSE_RIGHT -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "ПКМ",
+                keys = listOf("MOUSE_RIGHT"),
+                x = 0.8f,
+                y = 0.7f
+            )
+
+            MappingType.SCROLL_UP -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Колесо вверх",
+                keys = listOf("SCROLL_UP"),
+                x = 0.5f,
+                y = 0.4f
+            )
+
+            MappingType.SCROLL_DOWN -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Колесо вниз",
+                keys = listOf("SCROLL_DOWN"),
+                x = 0.5f,
+                y = 0.6f
+            )
+
+            MappingType.CAMERA_LOCK -> MappingItem(
+                id = System.currentTimeMillis(),
+                type = type,
+                name = "Camera Lock",
+                keys = listOf("MOUSE_LOOK"),
+                x = 0.5f,
+                y = 0.3f
+            )
         }
 
         items.add(item)
@@ -392,52 +398,59 @@ class OverlayService : Service() {
 
     private fun loadCurrentSlot() {
         removeItemOverlays()
-
         items.clear()
+
         items.addAll(
-            LayoutStorage.load(
-                this,
-                profileName,
-                activeSlot
-            )
+            LayoutStorage.load(this, profileName, activeSlot)
         )
 
-        items.forEach {
-            createItemOverlay(it)
-        }
-
+        items.forEach { createItemOverlay(it) }
         updateSlotButtons()
     }
 
     private fun saveCurrentSlot() {
-        LayoutStorage.save(
-            this,
-            profileName,
-            activeSlot,
-            items
-        )
+        LayoutStorage.save(this, profileName, activeSlot, items)
     }
 
-    private fun createItemOverlay(item: MappingItem) {
-        val displayText = when (item.type) {
+    private fun itemDisplayText(item: MappingItem): String {
+        val key = item.keys.firstOrNull() ?: item.name
+
+        return when (item.type) {
             MappingType.JOYSTICK ->
                 "✥\n${item.keys.joinToString(" ")}"
 
-            MappingType.BUTTON ->
-                item.keys.firstOrNull() ?: item.name
+            MappingType.BUTTON -> key
 
             MappingType.SWIPE ->
-                "↔\n${item.keys.firstOrNull() ?: "F"}"
-        }
+                "↔\n$key"
 
+            MappingType.MOUSE_LEFT ->
+                "ЛКМ"
+
+            MappingType.MOUSE_RIGHT ->
+                "ПКМ"
+
+            MappingType.SCROLL_UP ->
+                "Колесо ↑"
+
+            MappingType.SCROLL_DOWN ->
+                "Колесо ↓"
+
+            MappingType.CAMERA_LOCK ->
+                "CAM\nLOCK"
+        }
+    }
+
+    private fun createItemOverlay(item: MappingItem) {
         val view = TextView(this).apply {
-            text = displayText
+            text = itemDisplayText(item)
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             background = backgroundShape(0xDD292039.toInt(), 14)
             setPadding(12, 12, 12, 12)
+            alpha = item.alpha.coerceIn(0.1f, 1f)
         }
 
         val params = WindowManager.LayoutParams(
@@ -460,16 +473,12 @@ class OverlayService : Service() {
         }
 
         view.setOnTouchListener(object : View.OnTouchListener {
-
             private var startX = 0
             private var startY = 0
             private var touchX = 0f
             private var touchY = 0f
 
-            override fun onTouch(
-                v: View,
-                event: MotionEvent
-            ): Boolean {
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
                 if (!editMode) return false
 
                 when (event.action) {
@@ -484,18 +493,13 @@ class OverlayService : Service() {
                     MotionEvent.ACTION_MOVE -> {
                         params.x =
                             startX + (event.rawX - touchX).toInt()
-
                         params.y =
                             startY + (event.rawY - touchY).toInt()
 
                         try {
-                            windowManager.updateViewLayout(
-                                view,
-                                params
-                            )
+                            windowManager.updateViewLayout(view, params)
                         } catch (_: Exception) {
                         }
-
                         return true
                     }
 
@@ -546,7 +550,6 @@ class OverlayService : Service() {
 
         items.forEach { item ->
             val view = itemViews[item.id] ?: return@forEach
-
             val params = view.layoutParams as?
                 WindowManager.LayoutParams ?: return@forEach
 
@@ -571,7 +574,6 @@ class OverlayService : Service() {
             } catch (_: Exception) {
             }
         }
-
         itemViews.clear()
     }
 
@@ -658,7 +660,6 @@ class OverlayService : Service() {
 
         overlay = null
         watermark = null
-
         super.onDestroy()
     }
 
