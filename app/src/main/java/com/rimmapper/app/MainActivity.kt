@@ -156,7 +156,7 @@ fun RimMapperApp() {
         mutableStateOf(loadProfiles(context))
     }
 
-    var activeProfile by remember {
+    var activeProfile in remember {
         mutableStateOf(loadActiveProfile(context))
     }
 
