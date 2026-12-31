@@ -23,7 +23,7 @@ class OverlayService : Service() {
     private var watermark: View? = null
     private var watermarkButton: TextView? = null
     private var editButton: TextView? = null
-    private var slotButtons = mutableListOf<TextView>()
+    private val slotButtons = mutableListOf<TextView>()
 
     private lateinit var windowParams: WindowManager.LayoutParams
 
@@ -54,6 +54,11 @@ class OverlayService : Service() {
 
         profileName = intent?.getStringExtra(EXTRA_PROFILE_NAME)
             ?: profileName
+
+        activeSlot = LayoutStorage.loadActiveSlot(
+            this,
+            profileName
+        )
 
         if (overlay == null) createOverlay()
         if (watermark == null) createWatermark()
@@ -105,7 +110,10 @@ class OverlayService : Service() {
             private var touchX = 0f
             private var touchY = 0f
 
-            override fun onTouch(view: View, event: MotionEvent): Boolean {
+            override fun onTouch(
+                view: View,
+                event: MotionEvent
+            ): Boolean {
                 if (!editMode) return false
 
                 when (event.action) {
@@ -125,7 +133,10 @@ class OverlayService : Service() {
                             startY + (event.rawY - touchY).toInt()
 
                         try {
-                            windowManager.updateViewLayout(root, windowParams)
+                            windowManager.updateViewLayout(
+                                root,
+                                windowParams
+                            )
                         } catch (_: Exception) {
                         }
 
@@ -158,7 +169,9 @@ class OverlayService : Service() {
             setPadding(8, 5, 8, 10)
         }
 
-        editButton = createMenuButton("Режим редактирования: ВЫКЛ") {
+        editButton = createMenuButton(
+            "Режим редактирования: ВЫКЛ"
+        ) {
             editMode = !editMode
             updateEditMode()
         }
@@ -312,7 +325,15 @@ class OverlayService : Service() {
         if (slot == activeSlot) return
 
         saveCurrentSlot()
+
         activeSlot = slot
+
+        LayoutStorage.saveActiveSlot(
+            this,
+            profileName,
+            activeSlot
+        )
+
         loadCurrentSlot()
         updateSlotButtons()
     }
@@ -399,9 +420,14 @@ class OverlayService : Service() {
 
     private fun createItemOverlay(item: MappingItem) {
         val displayText = when (item.type) {
-            MappingType.JOYSTICK -> "✥\n${item.keys.joinToString(" ")}"
-            MappingType.BUTTON -> item.keys.firstOrNull() ?: item.name
-            MappingType.SWIPE -> "↔\n${item.keys.firstOrNull() ?: "F"}"
+            MappingType.JOYSTICK ->
+                "✥\n${item.keys.joinToString(" ")}"
+
+            MappingType.BUTTON ->
+                item.keys.firstOrNull() ?: item.name
+
+            MappingType.SWIPE ->
+                "↔\n${item.keys.firstOrNull() ?: "F"}"
         }
 
         val view = TextView(this).apply {
@@ -424,8 +450,13 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (item.x * resources.displayMetrics.widthPixels).toInt()
-            y = (item.y * resources.displayMetrics.heightPixels).toInt()
+            x = (
+                item.x * resources.displayMetrics.widthPixels
+            ).toInt()
+
+            y = (
+                item.y * resources.displayMetrics.heightPixels
+            ).toInt()
         }
 
         view.setOnTouchListener(object : View.OnTouchListener {
@@ -435,7 +466,10 @@ class OverlayService : Service() {
             private var touchX = 0f
             private var touchY = 0f
 
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
+            override fun onTouch(
+                v: View,
+                event: MotionEvent
+            ): Boolean {
                 if (!editMode) return false
 
                 when (event.action) {
@@ -455,7 +489,10 @@ class OverlayService : Service() {
                             startY + (event.rawY - touchY).toInt()
 
                         try {
-                            windowManager.updateViewLayout(view, params)
+                            windowManager.updateViewLayout(
+                                view,
+                                params
+                            )
                         } catch (_: Exception) {
                         }
 
@@ -463,15 +500,26 @@ class OverlayService : Service() {
                     }
 
                     MotionEvent.ACTION_UP -> {
-                        item.x = (
+                        val newX = (
                             params.x.toFloat() /
                                 resources.displayMetrics.widthPixels
                             ).coerceIn(0f, 1f)
 
-                        item.y = (
+                        val newY = (
                             params.y.toFloat() /
                                 resources.displayMetrics.heightPixels
                             ).coerceIn(0f, 1f)
+
+                        val index = items.indexOfFirst {
+                            it.id == item.id
+                        }
+
+                        if (index != -1) {
+                            items[index] = items[index].copy(
+                                x = newX,
+                                y = newY
+                            )
+                        }
 
                         saveCurrentSlot()
                         return true
@@ -499,12 +547,13 @@ class OverlayService : Service() {
         items.forEach { item ->
             val view = itemViews[item.id] ?: return@forEach
 
-            val params = view.layoutParams as? WindowManager.LayoutParams
-                ?: return@forEach
+            val params = view.layoutParams as?
+                WindowManager.LayoutParams ?: return@forEach
 
-            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                if (editMode) 0
-                else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            params.flags =
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    if (editMode) 0
+                    else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 
             try {
                 windowManager.updateViewLayout(view, params)
