@@ -1,3 +1,4 @@
+
 package com.rimmapper.app
 
 import android.app.Service
@@ -25,7 +26,21 @@ class OverlayService : Service() {
         createOverlay()
     }
 
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+        if (overlay == null) {
+            createOverlay()
+        }
+
+        return START_STICKY
+    }
+
     private fun createOverlay() {
+        if (overlay != null) return
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -50,6 +65,7 @@ class OverlayService : Service() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
+
             params.setMargins(4, 0, 4, 0)
             root.addView(button, params)
         }
@@ -60,7 +76,9 @@ class OverlayService : Service() {
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(10, 4, 10, 4)
-            setOnClickListener { stopSelf() }
+            setOnClickListener {
+                stopSelf()
+            }
         }
 
         root.addView(close)
@@ -78,6 +96,7 @@ class OverlayService : Service() {
         }
 
         root.setOnTouchListener(object : View.OnTouchListener {
+
             private var startX = 0
             private var startY = 0
             private var touchX = 0f
@@ -87,7 +106,9 @@ class OverlayService : Service() {
                 view: View,
                 event: MotionEvent
             ): Boolean {
+
                 when (event.action) {
+
                     MotionEvent.ACTION_DOWN -> {
                         startX = windowParams.x
                         startY = windowParams.y
@@ -99,6 +120,7 @@ class OverlayService : Service() {
                     MotionEvent.ACTION_MOVE -> {
                         windowParams.x =
                             startX + (event.rawX - touchX).toInt()
+
                         windowParams.y =
                             startY + (event.rawY - touchY).toInt()
 
@@ -106,15 +128,23 @@ class OverlayService : Service() {
                             root,
                             windowParams
                         )
+
                         return true
                     }
                 }
+
                 return false
             }
         })
 
         overlay = root
-        windowManager.addView(root, windowParams)
+
+        try {
+            windowManager.addView(root, windowParams)
+        } catch (e: Exception) {
+            overlay = null
+            stopSelf()
+        }
     }
 
     private fun backgroundShape(
@@ -130,8 +160,12 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         overlay?.let {
-            windowManager.removeView(it)
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
         }
+
         overlay = null
         super.onDestroy()
     }
