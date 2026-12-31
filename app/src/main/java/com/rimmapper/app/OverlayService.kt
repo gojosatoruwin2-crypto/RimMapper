@@ -1,18 +1,24 @@
+
 package com.rimmapper.app
 
 import android.app.Service
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.EditText
+import android.widget.SeekBar
 
 class OverlayService : Service() {
 
@@ -22,7 +28,10 @@ class OverlayService : Service() {
     private var watermark: View? = null
     private var watermarkButton: TextView? = null
     private var editButton: TextView? = null
+
     private val slotButtons = mutableListOf<TextView>()
+    private val itemViews = mutableMapOf<Long, View>()
+    private val items = mutableListOf<MappingItem>()
 
     private lateinit var windowParams: WindowManager.LayoutParams
 
@@ -32,8 +41,8 @@ class OverlayService : Service() {
     private var menuOpen = false
     private var watermarkEnabled = true
 
-    private val itemViews = mutableMapOf<Long, View>()
-    private val items = mutableListOf<MappingItem>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val longPressTime = 700L
 
     override fun onCreate() {
         super.onCreate()
@@ -118,8 +127,7 @@ class OverlayService : Service() {
 
                         try {
                             windowManager.updateViewLayout(root, windowParams)
-                        } catch (_: Exception) {
-                        }
+                        } catch (_: Exception) {}
                         return true
                     }
 
@@ -140,25 +148,15 @@ class OverlayService : Service() {
             visibility = View.GONE
         }
 
-        val title = TextView(this).apply {
-            text = "RIM MAPPER"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xFFB99AFF.toInt())
-            setPadding(8, 5, 8, 10)
-        }
+        menu.addView(menuText("RIM MAPPER"))
 
         editButton = createMenuButton("Режим редактирования: ВЫКЛ") {
             editMode = !editMode
             updateEditMode()
         }
+        menu.addView(editButton)
 
-        val slotsTitle = TextView(this).apply {
-            text = "РАСКЛАДКИ"
-            textSize = 12f
-            setTextColor(0xFFB99AFF.toInt())
-            setPadding(8, 12, 8, 5)
-        }
+        menu.addView(menuText("РАСКЛАДКИ"))
 
         val slotsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -189,12 +187,8 @@ class OverlayService : Service() {
             slotButtons.add(button)
         }
 
-        val addTitle = TextView(this).apply {
-            text = "ДОБАВИТЬ ЭЛЕМЕНТ"
-            textSize = 12f
-            setTextColor(0xFFB99AFF.toInt())
-            setPadding(8, 12, 8, 5)
-        }
+        menu.addView(slotsRow)
+        menu.addView(menuText("ДОБАВИТЬ ЭЛЕМЕНТ"))
 
         val addButtons = listOf(
             MappingType.JOYSTICK to "＋ Джойстик",
@@ -206,12 +200,6 @@ class OverlayService : Service() {
             MappingType.SCROLL_DOWN to "＋ Колесо вниз",
             MappingType.CAMERA_LOCK to "＋ Camera Lock"
         )
-
-        menu.addView(title)
-        menu.addView(editButton)
-        menu.addView(slotsTitle)
-        menu.addView(slotsRow)
-        menu.addView(addTitle)
 
         addButtons.forEach { (type, label) ->
             menu.addView(createMenuButton(label) {
@@ -225,12 +213,10 @@ class OverlayService : Service() {
             updateWatermarkButton()
         }
 
-        val close = createMenuButton("Закрыть RimMapper") {
-            stopSelf()
-        }
-
         menu.addView(watermarkButton)
-        menu.addView(close)
+        menu.addView(createMenuButton("Закрыть RimMapper") {
+            stopSelf()
+        })
 
         root.addView(menu)
 
@@ -258,6 +244,16 @@ class OverlayService : Service() {
         }
     }
 
+    private fun menuText(value: String): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFFB99AFF.toInt())
+            setPadding(8, 12, 8, 7)
+        }
+    }
+
     private fun createMenuButton(
         textValue: String,
         action: () -> Unit
@@ -268,7 +264,6 @@ class OverlayService : Service() {
             setTextColor(Color.WHITE)
             setPadding(10, 12, 10, 12)
             background = backgroundShape(0xFF292832.toInt(), 10)
-
             setOnClickListener { action() }
 
             layoutParams = LinearLayout.LayoutParams(
@@ -293,18 +288,15 @@ class OverlayService : Service() {
 
         saveCurrentSlot()
         activeSlot = slot
-
         LayoutStorage.saveActiveSlot(this, profileName, activeSlot)
-
         loadCurrentSlot()
         updateSlotButtons()
     }
 
     private fun updateSlotButtons() {
         slotButtons.forEachIndexed { index, button ->
-            val selected = index + 1 == activeSlot
             button.background = backgroundShape(
-                if (selected) 0xFF7045B5.toInt()
+                if (index + 1 == activeSlot) 0xFF7045B5.toInt()
                 else 0xFF292832.toInt(),
                 9
             )
@@ -317,79 +309,40 @@ class OverlayService : Service() {
             updateEditMode()
         }
 
-        val item = when (type) {
-            MappingType.JOYSTICK -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "Джойстик",
-                keys = listOf("W", "A", "S", "D"),
-                x = 0.25f,
-                y = 0.65f
-            )
+        val defaults = when (type) {
+            MappingType.JOYSTICK ->
+                Triple("Джойстик", listOf("W", "A", "S", "D"), 0.25f to 0.65f)
 
-            MappingType.BUTTON -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "Кнопка",
-                keys = listOf("SPACE"),
-                x = 0.75f,
-                y = 0.65f
-            )
+            MappingType.BUTTON ->
+                Triple("Кнопка", listOf("SPACE"), 0.75f to 0.65f)
 
-            MappingType.SWIPE -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "Свайп",
-                keys = listOf("F"),
-                x = 0.5f,
-                y = 0.5f
-            )
+            MappingType.SWIPE ->
+                Triple("Свайп", listOf("F"), 0.5f to 0.5f)
 
-            MappingType.MOUSE_LEFT -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "ЛКМ",
-                keys = listOf("MOUSE_LEFT"),
-                x = 0.7f,
-                y = 0.7f
-            )
+            MappingType.MOUSE_LEFT ->
+                Triple("ЛКМ", listOf("MOUSE_LEFT"), 0.7f to 0.7f)
 
-            MappingType.MOUSE_RIGHT -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "ПКМ",
-                keys = listOf("MOUSE_RIGHT"),
-                x = 0.8f,
-                y = 0.7f
-            )
+            MappingType.MOUSE_RIGHT ->
+                Triple("ПКМ", listOf("MOUSE_RIGHT"), 0.8f to 0.7f)
 
-            MappingType.SCROLL_UP -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "Колесо вверх",
-                keys = listOf("SCROLL_UP"),
-                x = 0.5f,
-                y = 0.4f
-            )
+            MappingType.SCROLL_UP ->
+                Triple("Колесо вверх", listOf("SCROLL_UP"), 0.5f to 0.4f)
 
-            MappingType.SCROLL_DOWN -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "Колесо вниз",
-                keys = listOf("SCROLL_DOWN"),
-                x = 0.5f,
-                y = 0.6f
-            )
+            MappingType.SCROLL_DOWN ->
+                Triple("Колесо вниз", listOf("SCROLL_DOWN"), 0.5f to 0.6f)
 
-            MappingType.CAMERA_LOCK -> MappingItem(
-                id = System.currentTimeMillis(),
-                type = type,
-                name = "Camera Lock",
-                keys = listOf("MOUSE_LOOK"),
-                x = 0.5f,
-                y = 0.3f
-            )
+            MappingType.CAMERA_LOCK ->
+                Triple("Camera Lock", listOf("MOUSE_LOOK"), 0.5f to 0.3f)
         }
+
+        val item = MappingItem(
+            id = System.nanoTime(),
+            type = type,
+            name = defaults.first,
+            keys = defaults.second,
+            x = defaults.third.first,
+            y = defaults.third.second
+        )
 
         items.add(item)
         createItemOverlay(item)
@@ -418,26 +371,13 @@ class OverlayService : Service() {
         return when (item.type) {
             MappingType.JOYSTICK ->
                 "✥\n${item.keys.joinToString(" ")}"
-
             MappingType.BUTTON -> key
-
-            MappingType.SWIPE ->
-                "↔\n$key"
-
-            MappingType.MOUSE_LEFT ->
-                "ЛКМ"
-
-            MappingType.MOUSE_RIGHT ->
-                "ПКМ"
-
-            MappingType.SCROLL_UP ->
-                "Колесо ↑"
-
-            MappingType.SCROLL_DOWN ->
-                "Колесо ↓"
-
-            MappingType.CAMERA_LOCK ->
-                "CAM\nLOCK"
+            MappingType.SWIPE -> "↔\n$key"
+            MappingType.MOUSE_LEFT -> "ЛКМ"
+            MappingType.MOUSE_RIGHT -> "ПКМ"
+            MappingType.SCROLL_UP -> "Колесо ↑"
+            MappingType.SCROLL_DOWN -> "Колесо ↓"
+            MappingType.CAMERA_LOCK -> "CAM\nLOCK"
         }
     }
 
@@ -457,53 +397,69 @@ class OverlayService : Service() {
             item.size.toInt().coerceAtLeast(55),
             item.size.toInt().coerceAtLeast(55),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                if (editMode) 0
-                else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (
-                item.x * resources.displayMetrics.widthPixels
-            ).toInt()
-
-            y = (
-                item.y * resources.displayMetrics.heightPixels
-            ).toInt()
+            x = (item.x * resources.displayMetrics.widthPixels).toInt()
+            y = (item.y * resources.displayMetrics.heightPixels).toInt()
         }
 
-        view.setOnTouchListener(object : View.OnTouchListener {
-            private var startX = 0
-            private var startY = 0
-            private var touchX = 0f
-            private var touchY = 0f
+        var longPressed = false
+        var moved = false
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
 
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
-                if (!editMode) return false
+        val longPress = Runnable {
+            if (!moved) {
+                longPressed = true
+                showItemSettings(item.id)
+            }
+        }
 
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = params.x
-                        startY = params.y
-                        touchX = event.rawX
-                        touchY = event.rawY
-                        return true
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    longPressed = false
+                    moved = false
+                    startX = params.x
+                    startY = params.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+
+                    handler.postDelayed(longPress, longPressTime)
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - touchX
+                    val dy = event.rawY - touchY
+
+                    if (kotlin.math.abs(dx) > 12 ||
+                        kotlin.math.abs(dy) > 12
+                    ) {
+                        handler.removeCallbacks(longPress)
+                        moved = true
                     }
 
-                    MotionEvent.ACTION_MOVE -> {
-                        params.x =
-                            startX + (event.rawX - touchX).toInt()
-                        params.y =
-                            startY + (event.rawY - touchY).toInt()
+                    if (editMode && moved) {
+                        params.x = startX + dx.toInt()
+                        params.y = startY + dy.toInt()
 
                         try {
                             windowManager.updateViewLayout(view, params)
-                        } catch (_: Exception) {
-                        }
-                        return true
+                        } catch (_: Exception) {}
                     }
+                    true
+                }
 
-                    MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPress)
+
+                    if (editMode && moved && !longPressed) {
                         val newX = (
                             params.x.toFloat() /
                                 resources.displayMetrics.widthPixels
@@ -514,31 +470,125 @@ class OverlayService : Service() {
                                 resources.displayMetrics.heightPixels
                             ).coerceIn(0f, 1f)
 
-                        val index = items.indexOfFirst {
-                            it.id == item.id
-                        }
+                        val index = items.indexOfFirst { it.id == item.id }
 
                         if (index != -1) {
                             items[index] = items[index].copy(
                                 x = newX,
                                 y = newY
                             )
+                            saveCurrentSlot()
                         }
-
-                        saveCurrentSlot()
-                        return true
                     }
+                    true
                 }
 
-                return false
+                else -> true
             }
-        })
+        }
 
         try {
             windowManager.addView(view, params)
             itemViews[item.id] = view
-        } catch (_: Exception) {
+        } catch (_: Exception) {}
+    }
+
+    private fun showItemSettings(id: Long) {
+        val index = items.indexOfFirst { it.id == id }
+        if (index == -1) return
+
+        val item = items[index]
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 8, 20, 4)
         }
+
+        fun input(value: String, hint: String): EditText {
+            return EditText(this).apply {
+                setText(value)
+                this.hint = hint
+                setSingleLine(true)
+                setTextColor(Color.WHITE)
+                setHintTextColor(0xFF999999.toInt())
+            }
+        }
+
+        val nameInput = input(item.name, "Название")
+        val keysInput = input(
+            item.keys.joinToString(", "),
+            "Клавиши через запятую"
+        )
+        val sizeInput = input(item.size.toInt().toString(), "Размер 30–300")
+
+        container.addView(nameInput)
+        container.addView(keysInput)
+        container.addView(sizeInput)
+
+        val alphaLabel = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            text = "Прозрачность: ${(item.alpha * 100).toInt()}%"
+            setPadding(0, 12, 0, 4)
+        }
+
+        val alphaSlider = SeekBar(this).apply {
+            max = 90
+            progress = ((item.alpha - 0.1f) * 100).toInt().coerceIn(0, 90)
+            setOnSeekBarChangeListener(object :
+                SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    alphaLabel.text =
+                        "Прозрачность: ${progress + 10}%"
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+
+        container.addView(alphaLabel)
+        container.addView(alphaSlider)
+
+        AlertDialog.Builder(this)
+            .setTitle("Настройка кнопки")
+            .setView(container)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val newKeys = keysInput.text.toString()
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+
+                val updated = item.copy(
+                    name = nameInput.text.toString()
+                        .trim().ifEmpty { item.name },
+                    keys = newKeys.ifEmpty { item.keys },
+                    size = sizeInput.text.toString()
+                        .toFloatOrNull()?.coerceIn(30f, 300f)
+                        ?: item.size,
+                    alpha = (alphaSlider.progress + 10) / 100f
+                )
+
+                items[index] = updated
+                saveCurrentSlot()
+                loadCurrentSlot()
+            }
+            .setNegativeButton("Отмена", null)
+            .setNeutralButton("Удалить") { _, _ ->
+                items.removeAll { it.id == id }
+                saveCurrentSlot()
+                loadCurrentSlot()
+            }
+            .create()
+            .apply {
+                window?.setType(
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                )
+                show()
+            }
     }
 
     private fun updateEditMode() {
@@ -549,30 +599,18 @@ class OverlayService : Service() {
         }
 
         items.forEach { item ->
-            val view = itemViews[item.id] ?: return@forEach
-            val params = view.layoutParams as?
-                WindowManager.LayoutParams ?: return@forEach
-
-            params.flags =
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    if (editMode) 0
-                    else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-
-            try {
-                windowManager.updateViewLayout(view, params)
-            } catch (_: Exception) {
-            }
+            itemViews[item.id]?.alpha =
+                item.alpha.coerceIn(0.1f, 1f)
         }
 
         saveCurrentSlot()
     }
 
     private fun removeItemOverlays() {
-        itemViews.values.forEach { view ->
+        itemViews.values.forEach {
             try {
-                windowManager.removeView(view)
-            } catch (_: Exception) {
-            }
+                windowManager.removeView(it)
+            } catch (_: Exception) {}
         }
         itemViews.clear()
     }
@@ -643,19 +681,18 @@ class OverlayService : Service() {
     override fun onDestroy() {
         saveCurrentSlot()
         removeItemOverlays()
+        handler.removeCallbacksAndMessages(null)
 
         overlay?.let {
             try {
                 windowManager.removeView(it)
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
 
         watermark?.let {
             try {
                 windowManager.removeView(it)
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
 
         overlay = null
