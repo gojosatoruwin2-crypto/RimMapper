@@ -22,7 +22,7 @@ object ShizukuManager {
     fun isRunning(): Boolean {
         return try {
             Shizuku.pingBinder()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
@@ -32,7 +32,7 @@ object ShizukuManager {
             isRunning() &&
                 Shizuku.checkSelfPermission() ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
@@ -65,6 +65,7 @@ object ShizukuManager {
         )
             .daemon(false)
             .tag("rimmapper-input")
+            .processNameSuffix("input")
             .version(1)
 
         val connection = object : ServiceConnection {
@@ -76,11 +77,12 @@ object ShizukuManager {
                 serviceBinder = service
                 isServiceConnected = service?.isBinderAlive == true
 
-                if (isServiceConnected) {
-                    onStatus("InputService подключён ✓")
-                } else {
-                    onStatus("Не удалось получить Binder")
-                }
+                onStatus(
+                    if (isServiceConnected)
+                        "InputService подключён ✓"
+                    else
+                        "Не удалось получить Binder"
+                )
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
@@ -99,13 +101,12 @@ object ShizukuManager {
         } catch (e: Exception) {
             serviceBinder = null
             isServiceConnected = false
-            onStatus("Ошибка запуска: ${e.javaClass.simpleName}")
+            onStatus("Ошибка запуска: ${e.message}")
         }
     }
 
     fun pingInputService(): Boolean {
         val binder = serviceBinder ?: return false
-
         if (!binder.isBinderAlive) return false
 
         val data = Parcel.obtain()
@@ -118,10 +119,9 @@ object ShizukuManager {
                 reply,
                 0
             )
-
             reply.readException()
             reply.readInt() == 1
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         } finally {
             data.recycle()
