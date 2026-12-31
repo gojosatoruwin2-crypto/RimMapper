@@ -1,3 +1,4 @@
+
 package com.rimmapper.app
 
 import android.content.Context
@@ -134,7 +135,7 @@ fun RimMapperApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
 
     var shizukuStatus by remember {
-        mutableStateOf("Нажмите «Проверить»")
+        mutableStateOf("Нажмите «Проверить и подключить»")
     }
 
     var inputStatus by remember {
@@ -243,28 +244,23 @@ fun RimMapperApp() {
             Shizuku.OnRequestPermissionResultListener {
                     requestCode, grantResult ->
 
-                if (requestCode == 1000) {
-                    shizukuStatus =
-                        if (grantResult == PackageManager.PERMISSION_GRANTED)
-                            "Shizuku подключён ✓"
-                        else
-                            "Разрешение отклонено"
-                }
-
                 if (requestCode == ShizukuManager.REQUEST_CODE) {
                     if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                        shizukuStatus = "Shizuku разрешён ✓"
+
                         ShizukuManager.connect(context) {
                             inputStatus = it
                         }
                     } else {
-                        inputStatus = "Разрешение Shizuku отклонено"
+                        shizukuStatus = "Разрешение отклонено"
+                        inputStatus = "InputService не подключён"
                     }
                 }
             }
 
         val binderReceivedListener =
             Shizuku.OnBinderReceivedListener {
-                shizukuStatus = "Binder получен ✓"
+                shizukuStatus = "Shizuku обнаружен ✓"
             }
 
         val binderDeadListener =
@@ -284,11 +280,11 @@ fun RimMapperApp() {
         }
     }
 
-    fun checkShizuku() {
+    fun checkAndConnectShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
-                shizukuStatus =
-                    "Binder не получен: Provider не подключён"
+                shizukuStatus = "Shizuku не запущен"
+                inputStatus = "Подключение невозможно"
                 return
             }
 
@@ -297,9 +293,14 @@ fun RimMapperApp() {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 shizukuStatus = "Shizuku подключён ✓"
+
+                ShizukuManager.connect(context) {
+                    inputStatus = it
+                }
             } else {
                 shizukuStatus = "Ожидание разрешения..."
-                Shizuku.requestPermission(1000)
+                inputStatus = "Ожидание разрешения Shizuku"
+                ShizukuManager.requestPermission()
             }
         } catch (e: Exception) {
             shizukuStatus = "Ошибка: ${e.javaClass.simpleName}"
@@ -393,125 +394,37 @@ fun RimMapperApp() {
                                 )
 
                                 Text(
-                                    "Проверка состояния службы",
+                                    "Проверка и подключение InputService",
                                     color = Muted
                                 )
-
-                                Spacer(Modifier.height(12.dp))
-
-                                Text(shizukuStatus, color = Purple)
 
                                 Spacer(Modifier.height(16.dp))
 
                                 Button(
-                                    onClick = { checkShizuku() },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Purple
-                                    )
-                                ) {
-                                    Text("Проверить")
-                                }
-
-                                Spacer(Modifier.height(10.dp))
-
-                                Button(
                                     onClick = {
-                                        ShizukuManager.connect(context) {
-                                            inputStatus = it
-                                        }
+                                        checkAndConnectShizuku()
                                     },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Purple
-                                    )
+                                    ),
+                                    shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text("Подключить InputService")
+                                    Text(
+                                        "Проверить и подключить",
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
+
+                                Spacer(Modifier.height(16.dp))
+
+                                Text(shizukuStatus, color = Purple)
 
                                 Spacer(Modifier.height(8.dp))
 
-                                Text(inputStatus, color = Purple)
-
-                                Spacer(Modifier.height(8.dp))
-
-                                Button(
-                                    onClick = {
-                                        inputStatus =
-                                            if (ShizukuManager.pingInputService())
-                                                "PING: успешно ✓"
-                                            else
-                                                "PING: ошибка соединения"
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = SurfaceDark
-                                    )
-                                ) {
-                                    Text("Проверить PING")
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(24.dp))
-
-                        Text(
-                            "Mapper",
-                            color = White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-
-                        Button(
-                            onClick = { startMapper() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Purple
-                            )
-                        ) {
-                            Text(
-                                "Start",
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        if (overlayStatus.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(overlayStatus, color = Purple)
-                        }
-
-                        Spacer(Modifier.height(24.dp))
-
-                        Text(
-                            "Быстрые действия",
-                            color = White,
-                            fontSize = 20.sp
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-
-                        listOf(
-                            "Добавить игру",
-                            "Создать профиль",
-                            "Управление раскладками"
-                        ).forEach { action ->
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 10.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = SurfaceDark
-                                ),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text(
-                                    action,
-                                    color = White,
-                                    modifier = Modifier.padding(18.dp)
-                                )
+                                Text(inputStatus, color = Muted)
                             }
                         }
                     }
