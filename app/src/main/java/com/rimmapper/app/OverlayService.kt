@@ -18,12 +18,20 @@ import android.widget.TextView
 class OverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
+
     private var overlay: View? = null
+    private var watermark: View? = null
+    private var menuOpen = false
+    private var watermarkEnabled = true
+    private var watermarkButton: TextView? = null
+
+    private lateinit var windowParams: WindowManager.LayoutParams
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         createOverlay()
+        createWatermark()
     }
 
     override fun onStartCommand(
@@ -31,10 +39,8 @@ class OverlayService : Service() {
         flags: Int,
         startId: Int
     ): Int {
-        if (overlay == null) {
-            createOverlay()
-        }
-
+        if (overlay == null) createOverlay()
+        if (watermark == null) createWatermark()
         return START_STICKY
     }
 
@@ -42,10 +48,128 @@ class OverlayService : Service() {
         if (overlay != null) return
 
         val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(5, 5, 5, 5)
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val logo = TextView(this).apply {
+            text = "RM"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = backgroundShape(0xFF292039.toInt(), 12)
+            setPadding(15, 12, 15, 12)
+
+            setOnClickListener {
+                toggleMenu()
+            }
+        }
+
+        val dragArea = TextView(this).apply {
+            text = "  ⋮"
+            textSize = 20f
+            setTextColor(0xFFB9A0FF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(8, 8, 8, 8)
+        }
+
+        dragArea.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = windowParams.x
+                        startY = windowParams.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        windowParams.x =
+                            startX + (event.rawX - touchX).toInt()
+                        windowParams.y =
+                            startY + (event.rawY - touchY).toInt()
+
+                        try {
+                            windowManager.updateViewLayout(root, windowParams)
+                        } catch (_: Exception) {
+                        }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_UP -> return true
+                }
+                return false
+            }
+        })
+
+        header.addView(logo)
+        header.addView(dragArea)
+
+        root.addView(header)
+
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10, 8, 10, 8)
+            background = backgroundShape(0xEE1B1B23.toInt(), 14)
+            visibility = View.GONE
+        }
+
+        val menuTitle = TextView(this).apply {
+            text = "RIM MAPPER"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFFB99AFF.toInt())
+            setPadding(8, 5, 8, 10)
+        }
+
+        watermarkButton = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(10, 12, 10, 12)
+            background = backgroundShape(0xFF292832.toInt(), 10)
+
+            setOnClickListener {
+                watermarkEnabled = !watermarkEnabled
+                updateWatermark()
+                updateWatermarkButton()
+            }
+        }
+
+        val close = TextView(this).apply {
+            text = "Закрыть RimMapper"
+            textSize = 13f
+            setTextColor(0xFFFF7777.toInt())
+            setPadding(10, 12, 10, 12)
+            background = backgroundShape(0xFF292832.toInt(), 10)
+
+            setOnClickListener {
+                stopSelf()
+            }
+        }
+
+        menu.addView(menuTitle)
+        menu.addView(watermarkButton)
+        menu.addView(close)
+
+        root.addView(menu)
+
+        val keysRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(10, 8, 10, 8)
-            background = backgroundShape(0xEE1B1B23.toInt(), 18)
+            setPadding(5, 8, 5, 5)
+            background = backgroundShape(0xEE1B1B23.toInt(), 14)
         }
 
         val keys = listOf("W", "A", "S", "D", "SPACE", "LMB", "RMB")
@@ -66,24 +190,13 @@ class OverlayService : Service() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
 
-            params.setMargins(4, 0, 4, 0)
-            root.addView(button, params)
+            params.setMargins(3, 0, 3, 0)
+            keysRow.addView(button, params)
         }
 
-        val close = TextView(this).apply {
-            text = "×"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(10, 4, 10, 4)
-            setOnClickListener {
-                stopSelf()
-            }
-        }
+        root.addView(keysRow)
 
-        root.addView(close)
-
-        val windowParams = WindowManager.LayoutParams(
+        windowParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -95,55 +208,75 @@ class OverlayService : Service() {
             y = 150
         }
 
-        root.setOnTouchListener(object : View.OnTouchListener {
-
-            private var startX = 0
-            private var startY = 0
-            private var touchX = 0f
-            private var touchY = 0f
-
-            override fun onTouch(
-                view: View,
-                event: MotionEvent
-            ): Boolean {
-
-                when (event.action) {
-
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = windowParams.x
-                        startY = windowParams.y
-                        touchX = event.rawX
-                        touchY = event.rawY
-                        return true
-                    }
-
-                    MotionEvent.ACTION_MOVE -> {
-                        windowParams.x =
-                            startX + (event.rawX - touchX).toInt()
-
-                        windowParams.y =
-                            startY + (event.rawY - touchY).toInt()
-
-                        windowManager.updateViewLayout(
-                            root,
-                            windowParams
-                        )
-
-                        return true
-                    }
-                }
-
-                return false
-            }
-        })
-
         overlay = root
 
         try {
             windowManager.addView(root, windowParams)
-        } catch (e: Exception) {
+            updateWatermarkButton()
+        } catch (_: Exception) {
             overlay = null
             stopSelf()
+        }
+    }
+
+    private fun toggleMenu() {
+        menuOpen = !menuOpen
+
+        val root = overlay as? LinearLayout ?: return
+        val menu = root.getChildAt(1) ?: return
+
+        menu.visibility = if (menuOpen) View.VISIBLE else View.GONE
+    }
+
+    private fun updateWatermarkButton() {
+        watermarkButton?.text = if (watermarkEnabled) {
+            "Водяной знак: ВКЛ"
+        } else {
+            "Водяной знак: ВЫКЛ"
+        }
+    }
+
+    private fun createWatermark() {
+        if (watermark != null) return
+
+        val logo = TextView(this).apply {
+            text = "RM"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0x99FFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(12, 8, 12, 8)
+            background = backgroundShape(0x55292039, 12)
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 20
+            y = 30
+        }
+
+        watermark = logo
+
+        try {
+            windowManager.addView(logo, params)
+            updateWatermark()
+        } catch (_: Exception) {
+            watermark = null
+        }
+    }
+
+    private fun updateWatermark() {
+        watermark?.visibility = if (watermarkEnabled) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
     }
 
@@ -166,7 +299,16 @@ class OverlayService : Service() {
             }
         }
 
+        watermark?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+
         overlay = null
+        watermark = null
+
         super.onDestroy()
     }
 
