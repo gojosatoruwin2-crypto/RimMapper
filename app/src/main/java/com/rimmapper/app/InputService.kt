@@ -1,23 +1,39 @@
 
 package com.rimmapper.app
 
-import android.app.Service
-import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
+import android.os.Parcel
 
-class InputService : Service() {
+class InputService : Binder() {
 
-    private val binder = InputBinder()
-
-    inner class InputBinder : Binder() {
-
-        fun ping(): Boolean {
-            return true
-        }
+    companion object {
+        const val TRANSACTION_PING = IBinder.FIRST_CALL_TRANSACTION
+        const val TRANSACTION_DESTROY = 16777115
     }
 
-    override fun onBind(intent: Intent?): IBinder {
-        return binder
+    override fun onTransact(
+        code: Int,
+        data: Parcel,
+        reply: Parcel?,
+        flags: Int
+    ): Boolean {
+        when (code) {
+            TRANSACTION_PING -> {
+                reply?.writeNoException()
+                reply?.writeInt(1)
+                return true
+            }
+
+            TRANSACTION_DESTROY -> {
+                Thread {
+                    android.os.SystemClock.sleep(100)
+                    System.exit(0)
+                }.start()
+                return true
+            }
+        }
+
+        return super.onTransact(code, data, reply, flags)
     }
 }
