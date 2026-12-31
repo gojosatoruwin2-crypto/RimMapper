@@ -1,4 +1,3 @@
-
 package com.rimmapper.app
 
 import android.content.Context
@@ -138,6 +137,10 @@ fun RimMapperApp() {
         mutableStateOf("Нажмите «Проверить»")
     }
 
+    var inputStatus by remember {
+        mutableStateOf("InputService не подключён")
+    }
+
     var overlayStatus by remember {
         mutableStateOf("")
     }
@@ -244,7 +247,18 @@ fun RimMapperApp() {
                     shizukuStatus =
                         if (grantResult == PackageManager.PERMISSION_GRANTED)
                             "Shizuku подключён ✓"
-                        else "Разрешение отклонено"
+                        else
+                            "Разрешение отклонено"
+                }
+
+                if (requestCode == ShizukuManager.REQUEST_CODE) {
+                    if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                        ShizukuManager.connect(context) {
+                            inputStatus = it
+                        }
+                    } else {
+                        inputStatus = "Разрешение Shizuku отклонено"
+                    }
                 }
             }
 
@@ -256,6 +270,7 @@ fun RimMapperApp() {
         val binderDeadListener =
             Shizuku.OnBinderDeadListener {
                 shizukuStatus = "Соединение потеряно"
+                inputStatus = "Shizuku отключён"
             }
 
         Shizuku.addRequestPermissionResultListener(permissionListener)
@@ -395,6 +410,42 @@ fun RimMapperApp() {
                                     )
                                 ) {
                                     Text("Проверить")
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+
+                                Button(
+                                    onClick = {
+                                        ShizukuManager.connect(context) {
+                                            inputStatus = it
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Purple
+                                    )
+                                ) {
+                                    Text("Подключить InputService")
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+
+                                Text(inputStatus, color = Purple)
+
+                                Spacer(Modifier.height(8.dp))
+
+                                Button(
+                                    onClick = {
+                                        inputStatus =
+                                            if (ShizukuManager.pingInputService())
+                                                "PING: успешно ✓"
+                                            else
+                                                "PING: ошибка соединения"
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SurfaceDark
+                                    )
+                                ) {
+                                    Text("Проверить PING")
                                 }
                             }
                         }
