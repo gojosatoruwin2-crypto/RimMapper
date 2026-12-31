@@ -3,6 +3,7 @@ package com.rimmapper.app
 
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -13,11 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -288,14 +289,6 @@ private fun MappingEditDialog(
     var size by remember(item.id) { mutableStateOf(item.size.toString()) }
     var waitingFor by remember { mutableStateOf<Int?>(null) }
 
-    val focusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(waitingFor) {
-        if (waitingFor != null) {
-            focusRequester.requestFocus()
-        }
-    }
-
     val directions = listOf("↑", "←", "↓", "→")
 
     fun keyName(code: Int): String {
@@ -321,6 +314,33 @@ private fun MappingEditDialog(
         }
     }
 
+    val keyCaptureView = remember {
+        object : View(context) {
+            var onKeyCaptured: ((Int) -> Unit)? = null
+
+            override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
+                if (event.action == AndroidKeyEvent.ACTION_DOWN &&
+                    event.keyCode != AndroidKeyEvent.KEYCODE_UNKNOWN
+                ) {
+                    onKeyCaptured?.invoke(event.keyCode)
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }
+    }
+
+    keyCaptureView.onKeyCaptured = { code ->
+        val index = waitingFor
+        if (index != null) {
+            keys = keys.toMutableList().also {
+                while (it.size <= index) it.add("")
+                it[index] = keyName(code)
+            }
+            waitingFor = null
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = EditorSurface,
@@ -332,32 +352,13 @@ private fun MappingEditDialog(
             )
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .focusRequester(focusRequester)
-                    .onPreviewKeyEvent { event ->
-                        val index = waitingFor
+            Column {
+                AndroidView(
+                    factory = { keyCaptureView },
+                    modifier = Modifier
+                        .size(1.dp)
+                )
 
-                        if (index != null) {
-                            val code = event.key.keyCode.toInt()
-
-                            if (code != AndroidKeyEvent.KEYCODE_UNKNOWN) {
-                                keys = keys.toMutableList().also {
-                                    while (it.size <= index) it.add("")
-                                    it[index] = keyName(code)
-                                }
-
-                                waitingFor = null
-                                true
-                            } else {
-                                false
-                            }
-                        } else {
-                            false
-                        }
-                    }
-                    .focusable()
-            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -395,7 +396,10 @@ private fun MappingEditDialog(
                         Text(label, color = Color.White, fontSize = 16.sp)
 
                         OutlinedButton(
-                            onClick = { waitingFor = index },
+                            onClick = {
+                                waitingFor = index
+                                keyCaptureView.requestFocus()
+                            },
                             border = BorderStroke(
                                 1.dp,
                                 if (waitingFor == index) EditorPurple
