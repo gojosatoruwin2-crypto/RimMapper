@@ -217,6 +217,10 @@ fun RimMapperApp() {
             context.startService(
                 Intent(context, OverlayService::class.java).apply {
                     action = OverlayService.ACTION_SHOW
+                    putExtra(
+                        OverlayService.EXTRA_PROFILE_NAME,
+                        profile.name
+                    )
                 }
             )
 
