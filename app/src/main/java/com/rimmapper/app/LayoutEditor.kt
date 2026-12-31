@@ -43,8 +43,26 @@ data class MappingItem(
 
 object LayoutStorage {
     private const val PREFS = "rimmapper_layouts"
+    const val SLOT_COUNT = 5
 
-    fun save(context: Context, profile: String, items: List<MappingItem>) {
+    private fun slotKey(profile: String, slot: Int): String {
+        return "${profile}_slot_${slot.coerceIn(1, SLOT_COUNT)}"
+    }
+
+    fun save(
+        context: Context,
+        profile: String,
+        items: List<MappingItem>
+    ) {
+        save(context, profile, 1, items)
+    }
+
+    fun save(
+        context: Context,
+        profile: String,
+        slot: Int,
+        items: List<MappingItem>
+    ) {
         val array = JSONArray()
 
         items.forEach { item ->
@@ -63,16 +81,38 @@ object LayoutStorage {
 
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(profile, array.toString())
+            .putString(slotKey(profile, slot), array.toString())
             .apply()
     }
 
-    fun load(context: Context, profile: String): List<MappingItem> {
+    fun load(
+        context: Context,
+        profile: String
+    ): List<MappingItem> {
+        return load(context, profile, 1)
+    }
+
+    fun load(
+        context: Context,
+        profile: String,
+        slot: Int
+    ): List<MappingItem> {
         return try {
-            val json = context.getSharedPreferences(
+            val prefs = context.getSharedPreferences(
                 PREFS,
                 Context.MODE_PRIVATE
-            ).getString(profile, "[]") ?: "[]"
+            )
+
+            val key = slotKey(profile, slot)
+
+            // Перенос старой раскладки в первый слот.
+            val json = if (prefs.contains(key)) {
+                prefs.getString(key, "[]") ?: "[]"
+            } else if (slot == 1) {
+                prefs.getString(profile, "[]") ?: "[]"
+            } else {
+                "[]"
+            }
 
             val array = JSONArray(json)
 
@@ -82,9 +122,13 @@ object LayoutStorage {
 
                 MappingItem(
                     id = obj.getLong("id"),
-                    type = MappingType.valueOf(obj.getString("type")),
+                    type = MappingType.valueOf(
+                        obj.getString("type")
+                    ),
                     name = obj.getString("name"),
-                    keys = List(keys.length()) { keys.getString(it) },
+                    keys = List(keys.length()) {
+                        keys.getString(it)
+                    },
                     x = obj.optDouble("x", 0.5).toFloat(),
                     y = obj.optDouble("y", 0.5).toFloat(),
                     size = obj.optDouble("size", 100.0).toFloat(),
@@ -92,24 +136,65 @@ object LayoutStorage {
                     endY = obj.optDouble("endY", 0.5).toFloat()
                 )
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    fun loadActiveSlot(
+        context: Context,
+        profile: String
+    ): Int {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt("active_$profile", 1)
+            .coerceIn(1, SLOT_COUNT)
+    }
+
+    fun saveActiveSlot(
+        context: Context,
+        profile: String,
+        slot: Int
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(
+                "active_$profile",
+                slot.coerceIn(1, SLOT_COUNT)
+            )
+            .apply()
     }
 }
 
 @Composable
 fun LayoutEditorScreen(profileName: String, context: Context) {
-    var items by remember(profileName) {
-        mutableStateOf(LayoutStorage.load(context, profileName))
+    var selectedSlot by remember(profileName) {
+        mutableIntStateOf(
+            LayoutStorage.loadActiveSlot(context, profileName)
+        )
     }
 
-    var editingItem by remember { mutableStateOf<MappingItem?>(null) }
-    var showDialog by remember { mutableStateOf(false) }
+    var items by remember(profileName, selectedSlot) {
+        mutableStateOf(
+            LayoutStorage.load(context, profileName, selectedSlot)
+        )
+    }
+
+    var editingItem by remember {
+        mutableStateOf<MappingItem?>(null)
+    }
+
+    var showDialog by remember {
+        mutableStateOf(false)
+    }
 
     fun saveItems(updated: List<MappingItem>) {
         items = updated
-        LayoutStorage.save(context, profileName, updated)
+        LayoutStorage.save(
+            context,
+            profileName,
+            selectedSlot,
+            updated
+        )
     }
 
     Column(Modifier.fillMaxWidth()) {
@@ -122,9 +207,71 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
 
         Spacer(Modifier.height(6.dp))
 
-        Text("Профиль: $profileName", color = EditorPurple, fontSize = 13.sp)
+        Text(
+            "Профиль: $profileName",
+            color = EditorPurple,
+            fontSize = 13.sp
+        )
 
         Spacer(Modifier.height(16.dp))
+
+        Text(
+            "Слоты раскладки",
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp
+        )
+
+        Spacer(Modifier.height(9.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            for (slot in 1..LayoutStorage.SLOT_COUNT) {
+                val selected = selectedSlot == slot
+
+                Button(
+                    onClick = {
+                        LayoutStorage.saveActiveSlot(
+                            context,
+                            profileName,
+                            slot
+                        )
+                        selectedSlot = slot
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(
+                        horizontal = 0.dp,
+                        vertical = 10.dp
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selected) {
+                            EditorPurple
+                        } else {
+                            EditorSurface
+                        }
+                    )
+                ) {
+                    Text(
+                        "$slot",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            "Выбран слот $selectedSlot",
+            color = EditorPurple,
+            fontSize = 12.sp
+        )
+
+        Spacer(Modifier.height(18.dp))
 
         EditorAddButton("＋ Добавить джойстик") {
             editingItem = MappingItem(
@@ -168,7 +315,10 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
         Spacer(Modifier.height(10.dp))
 
         if (items.isEmpty()) {
-            Text("Раскладка пока пустая", color = Color(0xFF92929F))
+            Text(
+                "Раскладка пока пустая",
+                color = Color(0xFF92929F)
+            )
         }
 
         items.forEach { item ->
@@ -190,9 +340,14 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
 
                     Text(
                         when (item.type) {
-                            MappingType.JOYSTICK -> "Виртуальный джойстик"
-                            MappingType.BUTTON -> "Обычная кнопка"
-                            MappingType.SWIPE -> "Свайп"
+                            MappingType.JOYSTICK ->
+                                "Виртуальный джойстик"
+
+                            MappingType.BUTTON ->
+                                "Обычная кнопка"
+
+                            MappingType.SWIPE ->
+                                "Свайп"
                         },
                         color = EditorPurple,
                         fontSize = 12.sp
@@ -206,18 +361,30 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
 
                     Spacer(Modifier.height(8.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         TextButton(onClick = {
                             editingItem = item
                             showDialog = true
                         }) {
-                            Text("Изменить", color = EditorPurple)
+                            Text(
+                                "Изменить",
+                                color = EditorPurple
+                            )
                         }
 
                         TextButton(onClick = {
-                            saveItems(items.filterNot { it.id == item.id })
+                            saveItems(
+                                items.filterNot {
+                                    it.id == item.id
+                                }
+                            )
                         }) {
-                            Text("Удалить", color = Color(0xFFFF6B6B))
+                            Text(
+                                "Удалить",
+                                color = Color(0xFFFF6B6B)
+                            )
                         }
                     }
                 }
@@ -233,7 +400,9 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
                 editingItem = null
             },
             onSave = { updated ->
-                val newItems = if (items.any { it.id == updated.id }) {
+                val newItems = if (
+                    items.any { it.id == updated.id }
+                ) {
                     items.map {
                         if (it.id == updated.id) updated else it
                     }
@@ -250,7 +419,10 @@ fun LayoutEditorScreen(profileName: String, context: Context) {
 }
 
 @Composable
-private fun EditorAddButton(title: String, onClick: () -> Unit) {
+private fun EditorAddButton(
+    title: String,
+    onClick: () -> Unit
+) {
     Button(
         onClick = onClick,
         modifier = Modifier
@@ -274,20 +446,29 @@ private fun MappingEditDialog(
 ) {
     val context = LocalContext.current
 
-    var name by remember(item.id) { mutableStateOf(item.name) }
+    var name by remember(item.id) {
+        mutableStateOf(item.name)
+    }
 
     var keys by remember(item.id) {
         mutableStateOf(
             if (item.type == MappingType.JOYSTICK) {
-                (0 until 4).map { item.keys.getOrElse(it) { "" } }
+                (0 until 4).map {
+                    item.keys.getOrElse(it) { "" }
+                }
             } else {
                 listOf(item.keys.firstOrNull() ?: "")
             }
         )
     }
 
-    var size by remember(item.id) { mutableStateOf(item.size.toString()) }
-    var waitingFor by remember { mutableStateOf<Int?>(null) }
+    var size by remember(item.id) {
+        mutableStateOf(item.size.toString())
+    }
+
+    var waitingFor by remember {
+        mutableStateOf<Int?>(null)
+    }
 
     val directions = listOf("↑", "←", "↓", "→")
 
@@ -308,6 +489,7 @@ private fun MappingEditDialog(
             AndroidKeyEvent.KEYCODE_SHIFT_RIGHT -> "RSHIFT"
             AndroidKeyEvent.KEYCODE_ALT_LEFT -> "LALT"
             AndroidKeyEvent.KEYCODE_ALT_RIGHT -> "RALT"
+
             else -> AndroidKeyEvent.keyCodeToString(code)
                 .removePrefix("KEYCODE_")
                 .replace("_", " ")
@@ -323,13 +505,17 @@ private fun MappingEditDialog(
                 isFocusableInTouchMode = true
             }
 
-            override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
-                if (event.action == AndroidKeyEvent.ACTION_DOWN &&
+            override fun dispatchKeyEvent(
+                event: AndroidKeyEvent
+            ): Boolean {
+                if (
+                    event.action == AndroidKeyEvent.ACTION_DOWN &&
                     event.keyCode != AndroidKeyEvent.KEYCODE_UNKNOWN
                 ) {
                     onKeyCaptured?.invoke(event.keyCode)
                     return true
                 }
+
                 return super.dispatchKeyEvent(event)
             }
         }
@@ -337,11 +523,13 @@ private fun MappingEditDialog(
 
     keyCaptureView.onKeyCaptured = { code ->
         val index = waitingFor
+
         if (index != null) {
             keys = keys.toMutableList().also {
                 while (it.size <= index) it.add("")
                 it[index] = keyName(code)
             }
+
             waitingFor = null
         }
     }
@@ -397,7 +585,11 @@ private fun MappingEditDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(label, color = Color.White, fontSize = 16.sp)
+                        Text(
+                            label,
+                            color = Color.White,
+                            fontSize = 16.sp
+                        )
 
                         OutlinedButton(
                             onClick = {
@@ -406,8 +598,11 @@ private fun MappingEditDialog(
                             },
                             border = BorderStroke(
                                 1.dp,
-                                if (waitingFor == index) EditorPurple
-                                else Color(0xFF555560)
+                                if (waitingFor == index) {
+                                    EditorPurple
+                                } else {
+                                    Color(0xFF555560)
+                                }
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -428,7 +623,8 @@ private fun MappingEditDialog(
 
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = EditorPurple.copy(alpha = 0.15f)
+                            containerColor =
+                                EditorPurple.copy(alpha = 0.15f)
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -439,8 +635,13 @@ private fun MappingEditDialog(
                         )
                     }
 
-                    TextButton(onClick = { waitingFor = null }) {
-                        Text("Отмена назначения", color = Color.Gray)
+                    TextButton(
+                        onClick = { waitingFor = null }
+                    ) {
+                        Text(
+                            "Отмена назначения",
+                            color = Color.Gray
+                        )
                     }
                 }
 
