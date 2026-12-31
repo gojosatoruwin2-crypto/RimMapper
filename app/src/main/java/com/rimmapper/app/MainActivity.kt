@@ -195,13 +195,36 @@ fun RimMapperApp() {
                 return
             }
 
+            val profile = profiles.find {
+                it.name == activeProfile
+            }
+
+            if (profile == null) {
+                overlayStatus = "Сначала выберите активный профиль"
+                return
+            }
+
+            val gameIntent =
+                context.packageManager.getLaunchIntentForPackage(
+                    profile.packageName
+                )
+
+            if (gameIntent == null) {
+                overlayStatus = "Не удалось найти запуск игры"
+                return
+            }
+
             context.startService(
                 Intent(context, OverlayService::class.java).apply {
                     action = OverlayService.ACTION_SHOW
                 }
             )
 
-            overlayStatus = "Плавающая панель запущена ✓"
+            gameIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(gameIntent)
+
+            overlayStatus = "Запуск ${profile.gameName}..."
+
         } catch (e: Exception) {
             overlayStatus =
                 "Ошибка запуска: ${e.javaClass.simpleName}"
@@ -330,7 +353,6 @@ fun RimMapperApp() {
 
                 when (selectedTab) {
 
-                    // ГЛАВНАЯ
                     0 -> {
                         Text("Shizuku", color = White, fontSize = 20.sp)
 
@@ -411,8 +433,7 @@ fun RimMapperApp() {
                         Text(
                             "Быстрые действия",
                             color = White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 20.sp
                         )
 
                         Spacer(Modifier.height(12.dp))
@@ -440,7 +461,6 @@ fun RimMapperApp() {
                         }
                     }
 
-                    // ИГРЫ
                     1 -> {
                         Text(
                             "Игры и приложения",
@@ -564,7 +584,6 @@ fun RimMapperApp() {
                         }
                     }
 
-                    // РАСКЛАДКИ — РЕДАКТОР
                     2 -> {
                         Text(
                             "Редактор раскладок",
@@ -617,7 +636,6 @@ fun RimMapperApp() {
                         }
                     }
 
-                    // ПРОФИЛИ
                     3 -> {
                         Text(
                             "Профили",
@@ -709,7 +727,6 @@ fun RimMapperApp() {
                         }
                     }
 
-                    // НАСТРОЙКИ
                     4 -> {
                         Text(
                             "Настройки",
@@ -721,7 +738,6 @@ fun RimMapperApp() {
             }
         }
 
-        // СОЗДАНИЕ ПРОФИЛЯ
         if (
             showProfileDialog &&
             selectedApp != null &&
@@ -793,7 +809,6 @@ fun RimMapperApp() {
             )
         }
 
-        // ИНФОРМАЦИЯ О ПРОФИЛЕ
         detailsProfile?.let { profile ->
             AlertDialog(
                 onDismissRequest = {
@@ -881,7 +896,6 @@ fun RimMapperApp() {
             )
         }
 
-        // УДАЛЕНИЕ ПРОФИЛЯ
         deletingProfile?.let { profile ->
             AlertDialog(
                 onDismissRequest = {
@@ -931,7 +945,6 @@ fun RimMapperApp() {
             )
         }
 
-        // ПЕРЕИМЕНОВАНИЕ ПРОФИЛЯ
         if (showProfileDialog && editingProfile != null) {
             AlertDialog(
                 onDismissRequest = {
