@@ -15,6 +15,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.KeyEvent
+import android.view.InputDevice
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.EditText
@@ -42,7 +44,9 @@ class OverlayService : Service() {
     private var watermarkEnabled = true
 
     private val handler = Handler(Looper.getMainLooper())
-    private val longPressTime = 700L
+
+    // Долгое нажатие: 0,35 секунды
+    private val longPressTime = 350L
 
     override fun onCreate() {
         super.onCreate()
@@ -501,41 +505,161 @@ class OverlayService : Service() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 8, 20, 4)
+            setPadding(22, 12, 22, 12)
+            background = backgroundShape(0xFF191923.toInt(), 16)
         }
 
-        fun input(value: String, hint: String): EditText {
+        fun styleInput(value: String, hint: String): EditText {
             return EditText(this).apply {
                 setText(value)
                 this.hint = hint
                 setSingleLine(true)
+                textSize = 14f
                 setTextColor(Color.WHITE)
-                setHintTextColor(0xFF999999.toInt())
+                setHintTextColor(0xFF9999AA.toInt())
+                background = backgroundShape(0xFF292832.toInt(), 9)
+                setPadding(12, 8, 12, 8)
             }
         }
 
-        val nameInput = input(item.name, "Название")
-        val keysInput = input(
-            item.keys.joinToString(", "),
-            "Клавиши через запятую"
+        val nameInput = styleInput(item.name, "Название")
+        val sizeInput = styleInput(
+            item.size.toInt().toString(),
+            "Размер 30–300"
         )
-        val sizeInput = input(item.size.toInt().toString(), "Размер 30–300")
 
+        val nameLabel = dialogLabel("НАЗВАНИЕ")
+        container.addView(nameLabel)
         container.addView(nameInput)
-        container.addView(keysInput)
+
+        val keyLabel = dialogLabel("НАЗНАЧЕНИЕ КЛАВИШИ")
+
+        container.addView(keyLabel)
+
+        var waitingForInput = false
+        var capturedKeys = item.keys.toMutableList()
+
+        val captureView = TextView(this).apply {
+            text = capturedKeys.joinToString(" + ").ifEmpty {
+                "Нажми, чтобы назначить"
+            }
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = backgroundShape(0xFF302442.toInt(), 12)
+            setPadding(14, 18, 14, 18)
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        val captureHint = TextView(this).apply {
+            text = "Нажми на квадрат, затем клавишу или кнопку мыши"
+            textSize = 11f
+            setTextColor(0xFFB9A0FF.toInt())
+            setPadding(2, 7, 2, 8)
+        }
+
+        fun updateCaptureText() {
+            captureView.text = if (waitingForInput) {
+                "ОЖИДАНИЕ ВВОДА..."
+            } else {
+                capturedKeys.joinToString(" + ").ifEmpty {
+                    "Нажми, чтобы назначить"
+                }
+            }
+        }
+
+        captureView.setOnClickListener {
+            waitingForInput = true
+            updateCaptureText()
+            captureView.requestFocus()
+        }
+
+        fun assignMouseButton(event: MotionEvent): Boolean {
+            if (!waitingForInput) return false
+
+            val isMouse =
+                event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE ||
+                (event.source and InputDevice.SOURCE_MOUSE) ==
+                InputDevice.SOURCE_MOUSE
+
+            if (!isMouse) return false
+
+            val key = when {
+                event.actionButton == MotionEvent.BUTTON_SECONDARY ->
+                    "MOUSE_RIGHT"
+
+                event.actionButton == MotionEvent.BUTTON_TERTIARY ->
+                    "MOUSE_MIDDLE"
+
+                event.buttonState and MotionEvent.BUTTON_SECONDARY != 0 ->
+                    "MOUSE_RIGHT"
+
+                event.buttonState and MotionEvent.BUTTON_TERTIARY != 0 ->
+                    "MOUSE_MIDDLE"
+
+                else -> "MOUSE_LEFT"
+            }
+
+            capturedKeys = mutableListOf(key)
+            waitingForInput = false
+            updateCaptureText()
+            return true
+        }
+
+        captureView.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_DOWN) {
+                assignMouseButton(event)
+            } else {
+                false
+            }
+        }
+
+        captureView.setOnGenericMotionListener { _, event ->
+            if (event.action == MotionEvent.ACTION_BUTTON_PRESS) {
+                assignMouseButton(event)
+            } else {
+                false
+            }
+        }
+
+        val clearButton = TextView(this).apply {
+            text = "Сбросить назначение"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFF9B9B.toInt())
+            setPadding(8, 8, 8, 8)
+            setOnClickListener {
+                capturedKeys.clear()
+                waitingForInput = false
+                updateCaptureText()
+            }
+        }
+
+        container.addView(captureView)
+        container.addView(captureHint)
+        container.addView(clearButton)
+
+        val sizeLabel = dialogLabel("РАЗМЕР")
+        container.addView(sizeLabel)
         container.addView(sizeInput)
 
         val alphaLabel = TextView(this).apply {
             setTextColor(Color.WHITE)
+            textSize = 13f
             text = "Прозрачность: ${(item.alpha * 100).toInt()}%"
-            setPadding(0, 12, 0, 4)
+            setPadding(0, 14, 0, 4)
         }
 
         val alphaSlider = SeekBar(this).apply {
             max = 90
-            progress = ((item.alpha - 0.1f) * 100).toInt().coerceIn(0, 90)
+            progress = ((item.alpha - 0.1f) * 100)
+                .toInt().coerceIn(0, 90)
+
             setOnSeekBarChangeListener(object :
                 SeekBar.OnSeekBarChangeListener {
+
                 override fun onProgressChanged(
                     seekBar: SeekBar?,
                     progress: Int,
@@ -553,42 +677,109 @@ class OverlayService : Service() {
         container.addView(alphaLabel)
         container.addView(alphaSlider)
 
-        AlertDialog.Builder(this)
-            .setTitle("Настройка кнопки")
+        val titleView = TextView(this).apply {
+            text = "НАСТРОЙКА КНОПКИ"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFFB99AFF.toInt())
+            setPadding(24, 20, 24, 12)
+        }
+
+        val dialog = AlertDialog.Builder(
+            this,
+            android.R.style.Theme_Material_Dialog_Alert
+        )
+            .setCustomTitle(titleView)
             .setView(container)
-            .setPositiveButton("Сохранить") { _, _ ->
-                val newKeys = keysInput.text.toString()
-                    .split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-
-                val updated = item.copy(
-                    name = nameInput.text.toString()
-                        .trim().ifEmpty { item.name },
-                    keys = newKeys.ifEmpty { item.keys },
-                    size = sizeInput.text.toString()
-                        .toFloatOrNull()?.coerceIn(30f, 300f)
-                        ?: item.size,
-                    alpha = (alphaSlider.progress + 10) / 100f
-                )
-
-                items[index] = updated
-                saveCurrentSlot()
-                loadCurrentSlot()
-            }
-            .setNegativeButton("Отмена", null)
-            .setNeutralButton("Удалить") { _, _ ->
-                items.removeAll { it.id == id }
-                saveCurrentSlot()
-                loadCurrentSlot()
-            }
+            .setPositiveButton("СОХРАНИТЬ", null)
+            .setNegativeButton("ОТМЕНА", null)
+            .setNeutralButton("УДАЛИТЬ", null)
             .create()
-            .apply {
-                window?.setType(
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                )
-                show()
+
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (!waitingForInput) return@setOnKeyListener false
+
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                keyCode != KeyEvent.KEYCODE_UNKNOWN
+            ) {
+                val keyName = KeyEvent.keyCodeToString(keyCode)
+                    .removePrefix("KEYCODE_")
+
+                capturedKeys = mutableListOf(keyName)
+                waitingForInput = false
+                updateCaptureText()
+                true
+            } else {
+                true
             }
+        }
+
+        dialog.window?.setType(
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        )
+
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(
+                backgroundShape(0xFF191923.toInt(), 18)
+            )
+
+            dialog.window?.clearFlags(
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            )
+
+            dialog.window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            )
+
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                ?.setTextColor(0xFFB99AFF.toInt())
+
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                ?.setTextColor(Color.LTGRAY)
+
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                ?.setTextColor(0xFFFF8585.toInt())
+
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                ?.setOnClickListener {
+                    val updated = item.copy(
+                        name = nameInput.text.toString()
+                            .trim().ifEmpty { item.name },
+                        keys = capturedKeys.ifEmpty { item.keys },
+                        size = sizeInput.text.toString()
+                            .toFloatOrNull()?.coerceIn(30f, 300f)
+                            ?: item.size,
+                        alpha = (alphaSlider.progress + 10) / 100f
+                    )
+
+                    items[index] = updated
+                    saveCurrentSlot()
+                    loadCurrentSlot()
+                    dialog.dismiss()
+                }
+
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                ?.setOnClickListener {
+                    items.removeAll { it.id == id }
+                    saveCurrentSlot()
+                    loadCurrentSlot()
+                    dialog.dismiss()
+                }
+
+            captureView.requestFocus()
+        }
+
+        dialog.show()
+    }
+
+    private fun dialogLabel(value: String): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFFB99AFF.toInt())
+            setPadding(2, 14, 2, 7)
+        }
     }
 
     private fun updateEditMode() {
