@@ -1,3 +1,4 @@
+
 package com.rimmapper.app
 
 import android.content.Context
@@ -9,12 +10,14 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +79,7 @@ fun loadProfiles(context: Context): List<GameProfile> {
         ).getString("profiles", "[]") ?: "[]"
 
         val array = JSONArray(saved)
+
         List(array.length()) { index ->
             val item = array.getJSONObject(index)
             GameProfile(
@@ -129,9 +133,11 @@ fun saveActiveProfile(context: Context, name: String?) {
 @Composable
 fun RimMapperApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
+
     var shizukuStatus by remember {
         mutableStateOf("Нажмите «Проверить»")
     }
+
     var overlayStatus by remember {
         mutableStateOf("")
     }
@@ -177,12 +183,14 @@ fun RimMapperApp() {
     fun startMapper() {
         try {
             if (!Settings.canDrawOverlays(context)) {
-                overlayStatus = "Разрешите отображение поверх других приложений"
+                overlayStatus =
+                    "Разрешите отображение поверх других приложений"
 
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:${context.packageName}")
                 )
+
                 context.startActivity(intent)
                 return
             }
@@ -195,13 +203,16 @@ fun RimMapperApp() {
 
             overlayStatus = "Плавающая панель запущена ✓"
         } catch (e: Exception) {
-            overlayStatus = "Ошибка запуска: ${e.javaClass.simpleName}"
+            overlayStatus =
+                "Ошибка запуска: ${e.javaClass.simpleName}"
         }
     }
 
     DisposableEffect(Unit) {
         val permissionListener =
-            Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            Shizuku.OnRequestPermissionResultListener {
+                    requestCode, grantResult ->
+
                 if (requestCode == 1000) {
                     shizukuStatus =
                         if (grantResult == PackageManager.PERMISSION_GRANTED)
@@ -234,11 +245,13 @@ fun RimMapperApp() {
     fun checkShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
-                shizukuStatus = "Binder не получен: Provider не подключён"
+                shizukuStatus =
+                    "Binder не получен: Provider не подключён"
                 return
             }
 
-            if (Shizuku.checkSelfPermission() ==
+            if (
+                Shizuku.checkSelfPermission() ==
                 PackageManager.PERMISSION_GRANTED
             ) {
                 shizukuStatus = "Shizuku подключён ✓"
@@ -260,18 +273,28 @@ fun RimMapperApp() {
                         "Главная",
                         "Игры",
                         "Раскладки",
+                        "Профили",
                         "Настройки"
                     ).forEachIndexed { index, title ->
+
                         NavigationBarItem(
                             selected = selectedTab == index,
                             onClick = {
                                 selectedTab = index
+
                                 if (index == 1) {
                                     apps = getInstalledApps(context)
                                 }
+
+                                if (index == 3) {
+                                    profiles = loadProfiles(context)
+                                    activeProfile = loadActiveProfile(context)
+                                }
                             },
                             icon = {},
-                            label = { Text(title) },
+                            label = {
+                                Text(title, fontSize = 10.sp)
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedTextColor = Purple,
                                 unselectedTextColor = Muted,
@@ -282,6 +305,7 @@ fun RimMapperApp() {
                 }
             }
         ) { padding ->
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -305,6 +329,8 @@ fun RimMapperApp() {
                 Spacer(Modifier.height(28.dp))
 
                 when (selectedTab) {
+
+                    // ГЛАВНАЯ
                     0 -> {
                         Text("Shizuku", color = White, fontSize = 20.sp)
 
@@ -331,7 +357,9 @@ fun RimMapperApp() {
                                 )
 
                                 Spacer(Modifier.height(12.dp))
+
                                 Text(shizukuStatus, color = Purple)
+
                                 Spacer(Modifier.height(16.dp))
 
                                 Button(
@@ -375,11 +403,7 @@ fun RimMapperApp() {
 
                         if (overlayStatus.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
-                            Text(
-                                overlayStatus,
-                                color = Purple,
-                                fontSize = 13.sp
-                            )
+                            Text(overlayStatus, color = Purple)
                         }
 
                         Spacer(Modifier.height(24.dp))
@@ -397,7 +421,7 @@ fun RimMapperApp() {
                             "Добавить игру",
                             "Создать профиль",
                             "Управление раскладками"
-                        ).forEach {
+                        ).forEach { action ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -408,7 +432,7 @@ fun RimMapperApp() {
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Text(
-                                    it,
+                                    action,
                                     color = White,
                                     modifier = Modifier.padding(18.dp)
                                 )
@@ -416,6 +440,7 @@ fun RimMapperApp() {
                         }
                     }
 
+                    // ИГРЫ
                     1 -> {
                         Text(
                             "Игры и приложения",
@@ -450,12 +475,14 @@ fun RimMapperApp() {
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(Modifier.padding(16.dp)) {
-                                    Text("Выбрано", color = Purple, fontSize = 12.sp)
+                                    Text("Выбрано", color = Purple)
+
                                     Text(
                                         app.name,
                                         color = White,
                                         fontWeight = FontWeight.Bold
                                     )
+
                                     Text(
                                         app.packageName,
                                         color = Muted,
@@ -491,14 +518,17 @@ fun RimMapperApp() {
                                 selectedApp?.packageName == app.packageName
 
                             Card(
-                                onClick = { selectedApp = app },
+                                onClick = {
+                                    selectedApp = app
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(bottom = 9.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected)
-                                        Purple.copy(alpha = 0.18f)
-                                    else SurfaceDark
+                                    containerColor =
+                                        if (isSelected)
+                                            Purple.copy(alpha = 0.18f)
+                                        else SurfaceDark
                                 ),
                                 border = if (isSelected)
                                     BorderStroke(1.dp, Purple)
@@ -534,16 +564,72 @@ fun RimMapperApp() {
                         }
                     }
 
+                    // РАСКЛАДКИ — РЕДАКТОР
                     2 -> {
                         Text(
-                            "Раскладки",
+                            "Редактор раскладок",
                             color = White,
-                            fontSize = 24.sp
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
                         )
 
                         Spacer(Modifier.height(8.dp))
+
+                        val currentProfile = profiles.find {
+                            it.name == activeProfile
+                        }
+
+                        if (currentProfile == null) {
+                            Text(
+                                "Сначала выберите активный профиль.",
+                                color = Muted
+                            )
+
+                            Spacer(Modifier.height(12.dp))
+
+                            Button(
+                                onClick = {
+                                    selectedTab = 3
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Purple
+                                )
+                            ) {
+                                Text("Открыть профили")
+                            }
+                        } else {
+                            Text(
+                                "Игра: ${currentProfile.gameName}",
+                                color = Purple
+                            )
+
+                            Text(
+                                "Профиль: ${currentProfile.name}",
+                                color = Muted
+                            )
+
+                            Spacer(Modifier.height(16.dp))
+
+                            LayoutEditorScreen(
+                                profileName = currentProfile.name,
+                                context = context
+                            )
+                        }
+                    }
+
+                    // ПРОФИЛИ
+                    3 -> {
                         Text(
-                            "Профили: ${profiles.size}",
+                            "Профили",
+                            color = White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            "Сохранённые настройки для игр: ${profiles.size}",
                             color = Muted
                         )
 
@@ -558,7 +644,7 @@ fun RimMapperApp() {
 
                         if (profiles.isEmpty()) {
                             Text(
-                                "Пока нет созданных профилей",
+                                "Пока нет созданных профилей. Перейдите во вкладку «Игры», чтобы создать профиль.",
                                 color = Muted
                             )
                         }
@@ -574,9 +660,10 @@ fun RimMapperApp() {
                                     .fillMaxWidth()
                                     .padding(bottom = 10.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isActive)
-                                        Purple.copy(alpha = 0.15f)
-                                    else SurfaceDark
+                                    containerColor =
+                                        if (isActive)
+                                            Purple.copy(alpha = 0.15f)
+                                        else SurfaceDark
                                 ),
                                 border = if (isActive)
                                     BorderStroke(1.dp, Purple)
@@ -604,10 +691,14 @@ fun RimMapperApp() {
 
                                     if (isActive) {
                                         Spacer(Modifier.height(5.dp))
-                                        Text("✓ Активный профиль", color = Purple)
+                                        Text(
+                                            "✓ Активный профиль",
+                                            color = Purple
+                                        )
                                     }
 
                                     Spacer(Modifier.height(8.dp))
+
                                     Text(
                                         "Нажмите для управления",
                                         color = Muted,
@@ -618,7 +709,8 @@ fun RimMapperApp() {
                         }
                     }
 
-                    3 -> {
+                    // НАСТРОЙКИ
+                    4 -> {
                         Text(
                             "Настройки",
                             color = White,
@@ -629,7 +721,12 @@ fun RimMapperApp() {
             }
         }
 
-        if (showProfileDialog && selectedApp != null && editingProfile == null) {
+        // СОЗДАНИЕ ПРОФИЛЯ
+        if (
+            showProfileDialog &&
+            selectedApp != null &&
+            editingProfile == null
+        ) {
             AlertDialog(
                 onDismissRequest = {
                     showProfileDialog = false
@@ -696,23 +793,37 @@ fun RimMapperApp() {
             )
         }
 
+        // ИНФОРМАЦИЯ О ПРОФИЛЕ
         detailsProfile?.let { profile ->
             AlertDialog(
-                onDismissRequest = { detailsProfile = null },
+                onDismissRequest = {
+                    detailsProfile = null
+                },
                 containerColor = SurfaceDark,
                 title = {
                     Text(profile.name, color = White)
                 },
                 text = {
                     Column {
-                        Text("Игра: ${profile.gameName}", color = Purple)
+                        Text(
+                            "Игра: ${profile.gameName}",
+                            color = Purple
+                        )
+
                         Spacer(Modifier.height(6.dp))
-                        Text(profile.packageName, color = Muted)
+
+                        Text(
+                            profile.packageName,
+                            color = Muted
+                        )
 
                         Spacer(Modifier.height(12.dp))
 
                         if (activeProfile == profile.name) {
-                            Text("Этот профиль активен ✓", color = Purple)
+                            Text(
+                                "Этот профиль активен ✓",
+                                color = Purple
+                            )
                         }
                     }
                 },
@@ -737,6 +848,7 @@ fun RimMapperApp() {
                         TextButton(
                             onClick = {
                                 profileName = profile.name
+
                                 selectedApp = apps.find {
                                     it.packageName == profile.packageName
                                 } ?: AppEntry(
@@ -744,6 +856,7 @@ fun RimMapperApp() {
                                     profile.packageName,
                                     false
                                 )
+
                                 editingProfile = profile
                                 detailsProfile = null
                                 showProfileDialog = true
@@ -758,16 +871,22 @@ fun RimMapperApp() {
                                 detailsProfile = null
                             }
                         ) {
-                            Text("Удалить", color = Color(0xFFFF6B6B))
+                            Text(
+                                "Удалить",
+                                color = Color(0xFFFF6B6B)
+                            )
                         }
                     }
                 }
             )
         }
 
+        // УДАЛЕНИЕ ПРОФИЛЯ
         deletingProfile?.let { profile ->
             AlertDialog(
-                onDismissRequest = { deletingProfile = null },
+                onDismissRequest = {
+                    deletingProfile = null
+                },
                 containerColor = SurfaceDark,
                 title = {
                     Text("Удалить профиль?", color = White)
@@ -784,20 +903,27 @@ fun RimMapperApp() {
                             profiles = profiles.filterNot {
                                 it == profile
                             }
+
                             if (activeProfile == profile.name) {
                                 activeProfile = null
                                 saveActiveProfile(context, null)
                             }
+
                             saveProfiles(context, profiles)
                             deletingProfile = null
                         }
                     ) {
-                        Text("Удалить", color = Color(0xFFFF6B6B))
+                        Text(
+                            "Удалить",
+                            color = Color(0xFFFF6B6B)
+                        )
                     }
                 },
                 dismissButton = {
                     TextButton(
-                        onClick = { deletingProfile = null }
+                        onClick = {
+                            deletingProfile = null
+                        }
                     ) {
                         Text("Отмена", color = Muted)
                     }
@@ -805,6 +931,7 @@ fun RimMapperApp() {
             )
         }
 
+        // ПЕРЕИМЕНОВАНИЕ ПРОФИЛЯ
         if (showProfileDialog && editingProfile != null) {
             AlertDialog(
                 onDismissRequest = {
@@ -813,7 +940,10 @@ fun RimMapperApp() {
                 },
                 containerColor = SurfaceDark,
                 title = {
-                    Text("Переименовать профиль", color = White)
+                    Text(
+                        "Переименовать профиль",
+                        color = White
+                    )
                 },
                 text = {
                     OutlinedTextField(
@@ -838,8 +968,10 @@ fun RimMapperApp() {
 
                             if (old != null && newName.isNotEmpty()) {
                                 profiles = profiles.map {
-                                    if (it == old) it.copy(name = newName)
-                                    else it
+                                    if (it == old)
+                                        it.copy(name = newName)
+                                    else
+                                        it
                                 }
 
                                 if (activeProfile == old.name) {
@@ -848,6 +980,7 @@ fun RimMapperApp() {
                                 }
 
                                 saveProfiles(context, profiles)
+
                                 showProfileDialog = false
                                 editingProfile = null
                             }
