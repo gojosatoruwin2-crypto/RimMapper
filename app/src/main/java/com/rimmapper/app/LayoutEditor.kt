@@ -5,16 +5,14 @@ import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -274,6 +272,8 @@ private fun MappingEditDialog(
     onDismiss: () -> Unit,
     onSave: (MappingItem) -> Unit
 ) {
+    val context = LocalContext.current
+
     var name by remember(item.id) { mutableStateOf(item.name) }
 
     var keys by remember(item.id) {
@@ -318,6 +318,11 @@ private fun MappingEditDialog(
         object : View(context) {
             var onKeyCaptured: ((Int) -> Unit)? = null
 
+            init {
+                isFocusable = true
+                isFocusableInTouchMode = true
+            }
+
             override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
                 if (event.action == AndroidKeyEvent.ACTION_DOWN &&
                     event.keyCode != AndroidKeyEvent.KEYCODE_UNKNOWN
@@ -355,8 +360,7 @@ private fun MappingEditDialog(
             Column {
                 AndroidView(
                     factory = { keyCaptureView },
-                    modifier = Modifier
-                        .size(1.dp)
+                    modifier = Modifier.size(1.dp)
                 )
 
                 OutlinedTextField(
