@@ -184,6 +184,28 @@ fun RimMapperApp() {
         mutableStateOf<GameProfile?>(null)
     }
 
+    // Подключение InputService и проверка Binder PING.
+    fun connectInputService() {
+        ShizukuManager.connect(context) { status ->
+            inputStatus = status
+
+            if (
+                status == "InputService подключён ✓" ||
+                status == "InputService уже подключён"
+            ) {
+                inputStatus = "Проверка PING..."
+
+                val result = ShizukuManager.pingInputService()
+
+                inputStatus = if (result) {
+                    "PING успешен ✓"
+                } else {
+                    "PING не прошёл ✗"
+                }
+            }
+        }
+    }
+
     fun startMapper() {
         try {
             if (!Settings.canDrawOverlays(context)) {
@@ -247,10 +269,7 @@ fun RimMapperApp() {
                 if (requestCode == ShizukuManager.REQUEST_CODE) {
                     if (grantResult == PackageManager.PERMISSION_GRANTED) {
                         shizukuStatus = "Shizuku разрешён ✓"
-
-                        ShizukuManager.connect(context) {
-                            inputStatus = it
-                        }
+                        connectInputService()
                     } else {
                         shizukuStatus = "Разрешение отклонено"
                         inputStatus = "InputService не подключён"
@@ -293,10 +312,7 @@ fun RimMapperApp() {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 shizukuStatus = "Shizuku подключён ✓"
-
-                ShizukuManager.connect(context) {
-                    inputStatus = it
-                }
+                connectInputService()
             } else {
                 shizukuStatus = "Ожидание разрешения..."
                 inputStatus = "Ожидание разрешения Shizuku"
